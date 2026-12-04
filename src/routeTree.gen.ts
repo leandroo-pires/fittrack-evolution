@@ -12,7 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as AppEvolucaoRouteImport } from './routes/_app/evolucao'
 import { Route as AppExerciciosRouteImport } from './routes/_app/exercicios'
+import { Route as AppPerfilRouteImport } from './routes/_app/perfil'
 import { Route as AppTreinosRouteImport } from './routes/_app/treinos'
 import { Route as TreinoWorkoutIdRouteImport } from './routes/treino.$workoutId'
 
@@ -30,9 +32,19 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppEvolucaoRoute = AppEvolucaoRouteImport.update({
+  id: '/evolucao',
+  path: '/evolucao',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppExerciciosRoute = AppExerciciosRouteImport.update({
   id: '/exercicios',
   path: '/exercicios',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilRoute = AppPerfilRouteImport.update({
+  id: '/perfil',
+  path: '/perfil',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTreinosRoute = AppTreinosRouteImport.update({
@@ -49,14 +61,18 @@ const TreinoWorkoutIdRoute = TreinoWorkoutIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/evolucao': typeof AppEvolucaoRoute
   '/exercicios': typeof AppExerciciosRoute
+  '/perfil': typeof AppPerfilRoute
   '/treinos': typeof AppTreinosRoute
   '/treino/$workoutId': typeof TreinoWorkoutIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/evolucao': typeof AppEvolucaoRoute
   '/exercicios': typeof AppExerciciosRoute
+  '/perfil': typeof AppPerfilRoute
   '/treinos': typeof AppTreinosRoute
   '/treino/$workoutId': typeof TreinoWorkoutIdRoute
 }
@@ -65,21 +81,39 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
+  '/_app/evolucao': typeof AppEvolucaoRoute
   '/_app/exercicios': typeof AppExerciciosRoute
+  '/_app/perfil': typeof AppPerfilRoute
   '/_app/treinos': typeof AppTreinosRoute
   '/treino/$workoutId': typeof TreinoWorkoutIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/exercicios' | '/treinos' | '/treino/$workoutId'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/evolucao'
+    | '/exercicios'
+    | '/perfil'
+    | '/treinos'
+    | '/treino/$workoutId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/exercicios' | '/treinos' | '/treino/$workoutId'
+  to:
+    | '/'
+    | '/login'
+    | '/evolucao'
+    | '/exercicios'
+    | '/perfil'
+    | '/treinos'
+    | '/treino/$workoutId'
   id:
     | '__root__'
     | '/'
     | '/_app'
     | '/login'
+    | '/_app/evolucao'
     | '/_app/exercicios'
+    | '/_app/perfil'
     | '/_app/treinos'
     | '/treino/$workoutId'
   fileRoutesById: FileRoutesById
@@ -114,11 +148,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/evolucao': {
+      id: '/_app/evolucao'
+      path: '/evolucao'
+      fullPath: '/evolucao'
+      preLoaderRoute: typeof AppEvolucaoRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/exercicios': {
       id: '/_app/exercicios'
       path: '/exercicios'
       fullPath: '/exercicios'
       preLoaderRoute: typeof AppExerciciosRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil': {
+      id: '/_app/perfil'
+      path: '/perfil'
+      fullPath: '/perfil'
+      preLoaderRoute: typeof AppPerfilRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/treinos': {
@@ -139,12 +187,16 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppEvolucaoRoute: typeof AppEvolucaoRoute
   AppExerciciosRoute: typeof AppExerciciosRoute
+  AppPerfilRoute: typeof AppPerfilRoute
   AppTreinosRoute: typeof AppTreinosRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppEvolucaoRoute: AppEvolucaoRoute,
   AppExerciciosRoute: AppExerciciosRoute,
+  AppPerfilRoute: AppPerfilRoute,
   AppTreinosRoute: AppTreinosRoute,
 }
 
