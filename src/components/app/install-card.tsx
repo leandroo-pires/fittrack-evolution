@@ -1,5 +1,4 @@
-import { Download, Share } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Download, Share, TrendingUp } from "lucide-react";
 import { useInstall } from "@/lib/pwa";
 
 /** Convite para instalar o app na tela inicial. Some se já estiver instalado. */
@@ -8,25 +7,31 @@ export function InstallCard() {
   if (!canPrompt && !showIosHint) return null;
 
   return (
-    <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-      <div>
-        <h2 className="font-display text-lg font-bold">Instalar o FitTrack</h2>
-        <p className="text-sm text-muted-foreground">
-          Abra direto da tela inicial, em tela cheia, como um aplicativo.
-        </p>
+    <section className="ft-card flex items-center gap-3 p-3.5">
+      <div className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[13px] bg-emerald-400 text-[#052e22]">
+        <TrendingUp className="h-5 w-5" strokeWidth={2.2} />
       </div>
-      {canPrompt ? (
-        <Button className="h-12 w-full" onClick={() => void install()}>
-          <Download /> Instalar app
-        </Button>
-      ) : (
-        <p className="flex items-start gap-2 text-sm">
-          <Share className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-          <span>
-            No Safari, toque em <strong>Compartilhar</strong> e depois em{" "}
-            <strong>Adicionar à Tela de Início</strong>.
+      <div className="mr-auto min-w-0">
+        <strong className="block text-xs font-bold text-foreground">FitTrack no seu celular</strong>
+        {canPrompt ? (
+          <span className="mt-0.5 block text-[10px] text-zinc-400">
+            Instale o app para acesso rápido
           </span>
-        </p>
+        ) : (
+          <span className="mt-0.5 flex items-center gap-1 text-[10px] text-zinc-400">
+            <Share className="h-3 w-3 shrink-0 text-emerald-400" />
+            Safari: Compartilhar → Tela de Início
+          </span>
+        )}
+      </div>
+      {canPrompt && (
+        <button
+          type="button"
+          onClick={() => void install()}
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-[12px] border border-emerald-400/25 bg-emerald-500/15 px-3 text-[11px] font-bold text-emerald-400 transition-colors hover:bg-emerald-500/25"
+        >
+          <Download className="h-3.5 w-3.5" /> Instalar
+        </button>
       )}
     </section>
   );

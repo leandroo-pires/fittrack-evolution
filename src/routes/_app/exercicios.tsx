@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Loader2, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ChevronRight, Loader2, Plus, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { ExerciseMedia } from "@/components/app/media";
@@ -47,81 +47,115 @@ function ExercisesPage() {
   );
 
   return (
-    <>
+    <div className="ft-screen">
       <PageHeader
+        eyebrow="BIBLIOTECA PESSOAL"
         title="Exercícios"
-        subtitle={`${data.length} cadastrados`}
         action={
-          <Button
-            size="icon"
-            className="h-11 w-11 rounded-full"
+          <button
+            type="button"
             onClick={() => setEditing("new")}
             aria-label="Novo exercício"
+            className="grid h-12 w-12 place-items-center rounded-[16px] bg-emerald-500 text-[#052e22] shadow-[0_8px_20px_rgba(16,185,129,0.22)] transition-transform active:scale-95"
           >
-            <Plus />
-          </Button>
+            <Plus className="h-5 w-5" strokeWidth={2.4} />
+          </button>
         }
       />
-      <div className="space-y-3 px-4 pt-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nome"
+
+      <div className="px-[18px] pt-1">
+        {/* Busca */}
+        <label className="flex h-[52px] items-center gap-2.5 rounded-[16px] border border-white/[0.08] bg-[#121215] px-4 text-zinc-500 focus-within:border-emerald-500/50">
+          <Search className="h-[18px] w-[18px] shrink-0" />
+          <input
+            placeholder="Buscar exercício"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-11 bg-card pl-9"
+            className="w-full border-0 bg-transparent text-[13px] text-foreground outline-hidden placeholder:text-zinc-500"
           />
-        </div>
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        </label>
+
+        {/* Filtros por Grupo Muscular */}
+        <div className="-mx-[18px] mt-3.5 flex gap-2 overflow-x-auto px-[18px] pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[null, ...MUSCLE_GROUPS].map((g) => (
             <button
               key={g ?? "all"}
+              type="button"
               onClick={() => setGroup(g)}
               className={cn(
-                "min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
+                "min-h-[39px] shrink-0 rounded-[13px] border px-4 text-[11px] font-semibold transition-colors",
                 group === g
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card text-muted-foreground",
+                  ? "border-emerald-400 bg-emerald-400 font-bold text-[#052e22]"
+                  : "border-white/[0.08] bg-[#121215] text-zinc-400 hover:text-foreground",
               )}
             >
               {g ?? "Todos"}
             </button>
           ))}
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3 p-4">
-        {isLoading && <Loader2 className="col-span-2 mx-auto mt-10 animate-spin text-primary" />}
-        {error && (
-          <p className="col-span-2 text-sm text-destructive">Erro ao carregar exercícios.</p>
-        )}
-        {!isLoading && filtered.length === 0 && (
-          <p className="col-span-2 mt-10 text-center text-sm text-muted-foreground">
-            Nenhum exercício encontrado.
-          </p>
-        )}
-        {filtered.map((ex) => (
-          <button
-            key={ex.id}
-            onClick={() => setEditing(ex)}
-            className="group overflow-hidden rounded-2xl border border-border bg-card text-left"
-          >
-            <ExerciseMedia
-              url={ex.media_url}
-              type={ex.media_type}
-              className="aspect-square w-full"
-            />
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3">
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{ex.name}</p>
-                <p className="truncate text-xs text-primary">{ex.muscle_group}</p>
+
+        <div className="flex h-11 items-center justify-between text-[11px] text-zinc-500">
+          <span className="tabular-nums">
+            {filtered.length} {filtered.length === 1 ? "exercício" : "exercícios"}
+          </span>
+          {group && (
+            <button
+              type="button"
+              onClick={() => setGroup(null)}
+              className="font-semibold text-emerald-400"
+            >
+              Limpar filtro
+            </button>
+          )}
+        </div>
+
+        {/* Grid 2 Colunas */}
+        <div className="grid grid-cols-2 gap-3 pb-4">
+          {isLoading && <Loader2 className="col-span-2 mx-auto mt-10 animate-spin text-emerald-400" />}
+          {error && (
+            <p className="col-span-2 text-sm text-rose-400">Erro ao carregar exercícios.</p>
+          )}
+          {!isLoading && filtered.length === 0 && (
+            <p className="col-span-2 mt-10 text-center text-xs text-zinc-500">
+              Nenhum exercício encontrado.
+            </p>
+          )}
+          {filtered.map((ex, index) => (
+            <button
+              key={ex.id}
+              type="button"
+              onClick={() => setEditing(ex)}
+              className="group relative overflow-hidden rounded-[18px] border border-white/[0.08] bg-[#121215] text-left transition-transform active:scale-[0.985]"
+            >
+              <div className="relative h-[116px] w-full overflow-hidden bg-[#18181b]">
+                <ExerciseMedia
+                  url={ex.media_url}
+                  type={ex.media_type}
+                  className="h-full w-full"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/55" />
+                <span className="absolute left-2.5 top-2.5 z-10 rounded-[6px] bg-[#09090b]/75 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-zinc-300 backdrop-blur-md">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
               </div>
-              <Pencil className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            </div>
-          </button>
-        ))}
+              <div className="min-h-[68px] py-3 pl-3 pr-8">
+                <p className="mb-1 text-[9px] font-bold uppercase tracking-[0.09em] text-emerald-400">
+                  {ex.muscle_group}
+                </p>
+                <h3 className="line-clamp-2 text-[13px] font-bold leading-snug text-foreground">
+                  {ex.name}
+                </h3>
+              </div>
+              <span className="absolute bottom-2.5 right-2.5 grid h-7 w-7 place-items-center rounded-[9px] bg-[#1f1f23] text-zinc-400 transition-colors group-hover:text-emerald-400">
+                <ChevronRight className="h-4 w-4" />
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
+
       <ExerciseDialog value={editing} onClose={() => setEditing(null)} />
-    </>
+    </div>
   );
 }
 
@@ -136,9 +170,11 @@ function ExerciseDialog({
   const current = value === "new" || value === null ? null : value;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
         <DialogHeader>
-          <DialogTitle>{current ? "Editar exercício" : "Novo exercício"}</DialogTitle>
+          <DialogTitle className="text-lg font-bold tracking-[-0.03em]">
+            {current ? "Editar exercício" : "Novo exercício"}
+          </DialogTitle>
         </DialogHeader>
         {open && <ExerciseForm key={current?.id ?? "new"} exercise={current} onDone={onClose} />}
       </DialogContent>
@@ -254,19 +290,21 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="space-y-1.5">
-        <Label htmlFor="ex-name">Nome</Label>
+        <Label htmlFor="ex-name" className="text-xs font-semibold text-zinc-400">
+          Nome
+        </Label>
         <Input
           id="ex-name"
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="h-11"
+          className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
         />
       </div>
       <div className="space-y-1.5">
-        <Label>Grupo muscular</Label>
+        <Label className="text-xs font-semibold text-zinc-400">Grupo muscular</Label>
         <Select value={muscle} onValueChange={setMuscle}>
-          <SelectTrigger className="h-11">
+          <SelectTrigger className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -279,19 +317,29 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
         </Select>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="ex-notes">Observações técnicas</Label>
-        <Textarea id="ex-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <Label htmlFor="ex-notes" className="text-xs font-semibold text-zinc-400">
+          Observações técnicas
+        </Label>
+        <Textarea
+          id="ex-notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
+        />
       </div>
-      <div className="space-y-1.5">
-        <Label>Mídia (GIF ou imagem, até 10 MB)</Label>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-muted/40 p-3">
+      <div className="space-y-2">
+        <Label className="text-xs font-semibold text-zinc-400">
+          Mídia (GIF ou imagem, até 10 MB)
+        </Label>
+        <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-[14px] border border-dashed border-white/15 bg-[#18181b] p-3 transition-colors hover:border-emerald-500/40">
           <ExerciseMedia
             url={preview}
             type={previewType}
-            className="h-16 w-16 shrink-0 rounded-lg"
+            className="h-16 w-16 shrink-0 rounded-[10px]"
           />
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Upload className="h-4 w-4" /> {file ? file.name : "Escolher arquivo"}
+          <span className="flex items-center gap-2 truncate text-xs font-medium text-zinc-400">
+            <Upload className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span className="truncate">{file ? file.name : "Escolher arquivo"}</span>
           </span>
           <input
             type="file"
@@ -309,21 +357,25 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
             setVideoUrl(e.target.value);
             if (e.target.value) setFile(null);
           }}
-          className="h-11"
+          className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
         />
       </div>
-      <Button type="submit" className="h-12 w-full" disabled={save.isPending}>
+      <Button
+        type="submit"
+        className="ft-cta h-12 w-full rounded-[15px] text-sm hover:bg-emerald-400"
+        disabled={save.isPending}
+      >
         {save.isPending && <Loader2 className="animate-spin" />} Salvar
       </Button>
       {exercise && (
         <Button
           type="button"
           variant="ghost"
-          className="h-11 w-full text-destructive"
+          className="h-11 w-full rounded-[13px] text-rose-400 hover:bg-rose-500/10"
           onClick={confirmDelete}
           disabled={remove.isPending}
         >
-          <Trash2 /> Excluir exercício
+          <Trash2 className="h-4 w-4" /> Excluir exercício
         </Button>
       )}
     </form>

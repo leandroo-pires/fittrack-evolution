@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { addDays, format, parseISO, startOfWeek, subWeeks } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -59,11 +59,11 @@ const METRICS: { key: MetricKey; label: string; unit: string }[] = [
 ];
 
 const tooltipStyle = {
-  background: "var(--card)",
-  border: "1px solid var(--border)",
+  background: "#18181b",
+  border: "1px solid rgba(255,255,255,0.1)",
   borderRadius: 12,
-  color: "var(--foreground)",
-  fontSize: 13,
+  color: "#fafafa",
+  fontSize: 12,
 };
 const fmtDate = (d: string, pattern = "dd/MM") => format(parseISO(d), pattern, { locale: ptBR });
 
@@ -76,47 +76,100 @@ function EvolutionPage() {
   });
   const [adding, setAdding] = useState(false);
 
+  const kpis = useMemo(() => {
+    const weights = metrics.filter((m) => m.weight_kg !== null);
+    const latestW = weights[weights.length - 1]?.weight_kg ?? null;
+    const prevW = weights[weights.length - 2]?.weight_kg ?? null;
+    const diffW =
+      latestW !== null && prevW !== null ? Math.round((latestW - prevW) * 10) / 10 : null;
+
+    const fats = metrics.filter((m) => m.body_fat_pct !== null);
+    const latestFat = fats[fats.length - 1]?.body_fat_pct ?? null;
+    const prevFat = fats[fats.length - 2]?.body_fat_pct ?? null;
+    const diffFat =
+      latestFat !== null && prevFat !== null ? Math.round((latestFat - prevFat) * 10) / 10 : null;
+
+    return { latestW, diffW, latestFat, diffFat };
+  }, [metrics]);
+
   return (
-    <>
+    <div className="ft-screen">
       <PageHeader
-        title="Evolução"
-        subtitle="Medidas, fotos e frequência"
+        eyebrow="ACOMPANHAMENTO FÍSICO"
+        title="Sua evolução"
         action={
-          <Button
-            size="icon"
-            className="h-11 w-11 rounded-full"
+          <button
+            type="button"
             onClick={() => setAdding(true)}
             aria-label="Novo registro"
+            className="grid h-12 w-12 place-items-center rounded-[16px] bg-emerald-500 text-[#052e22] shadow-[0_8px_20px_rgba(16,185,129,0.22)] transition-transform active:scale-95"
           >
-            <Plus />
-          </Button>
+            <Plus className="h-5 w-5" strokeWidth={2.4} />
+          </button>
         }
       />
-      <div className="space-y-4 p-4">
-        {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-primary" />}
+
+      <div className="space-y-3 px-[18px] pb-4 pt-1">
+        {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400" />}
+
+        {/* KPIs Topo (Peso Atual & Gordura Corporal) */}
+        {!isLoading && (
+          <div className="grid grid-cols-2 gap-3">
+            <article className="ft-card p-4">
+              <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+                PESO ATUAL
+              </span>
+              <strong className="my-1.5 block text-[24px] font-bold tracking-[-0.04em] tabular-nums">
+                {kpis.latestW !== null ? kpis.latestW.toFixed(1).replace(".", ",") : "—"}
+                {kpis.latestW !== null && (
+                  <small className="ml-1 text-xs font-medium text-zinc-500">kg</small>
+                )}
+              </strong>
+              <p className="text-[10px] font-semibold text-emerald-400">
+                {kpis.diffW === null
+                  ? "Registre para comparar"
+                  : kpis.diffW === 0
+                    ? "Estável"
+                    : `${kpis.diffW > 0 ? "↑" : "↓"} ${Math.abs(kpis.diffW).toFixed(1).replace(".", ",")} kg`}
+              </p>
+            </article>
+
+            <article className="ft-card p-4">
+              <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+                GORDURA CORPORAL
+              </span>
+              <strong className="my-1.5 block text-[24px] font-bold tracking-[-0.04em] tabular-nums">
+                {kpis.latestFat !== null ? kpis.latestFat.toFixed(1).replace(".", ",") : "—"}
+                {kpis.latestFat !== null && (
+                  <small className="ml-1 text-xs font-medium text-zinc-500">%</small>
+                )}
+              </strong>
+              <p className="text-[10px] font-semibold text-emerald-400">
+                {kpis.diffFat === null
+                  ? "Opcional no registro"
+                  : kpis.diffFat === 0
+                    ? "Estável"
+                    : `${kpis.diffFat > 0 ? "↑" : "↓"} ${Math.abs(kpis.diffFat).toFixed(1).replace(".", ",")}%`}
+              </p>
+            </article>
+          </div>
+        )}
+
         {!isLoading && <MetricChart metrics={metrics} />}
         {user && <FrequencyChart userId={user.id} />}
         {!isLoading && <PhotoCompare metrics={metrics} />}
         {!isLoading && <History metrics={metrics} />}
       </div>
+
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
           <DialogHeader>
-            <DialogTitle>Novo registro</DialogTitle>
+            <DialogTitle className="text-lg font-bold tracking-[-0.03em]">Novo registro</DialogTitle>
           </DialogHeader>
           {adding && <MetricForm onDone={() => setAdding(false)} />}
         </DialogContent>
       </Dialog>
-    </>
-  );
-}
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-border bg-card p-4">
-      <h2 className="mb-3 font-display text-lg font-bold">{title}</h2>
-      {children}
-    </section>
+    </div>
   );
 }
 
@@ -130,52 +183,97 @@ function MetricChart({ metrics }: { metrics: BodyMetric[] }) {
         .map((m) => ({ date: fmtDate(m.recorded_at), value: m[key] })),
     [metrics, key],
   );
+
+  const delta = useMemo(() => {
+    if (data.length < 2) return null;
+    const first = Number(data[0]!.value);
+    const last = Number(data[data.length - 1]!.value);
+    const diff = Math.round((last - first) * 10) / 10;
+    return `${diff > 0 ? "+" : ""}${diff.toFixed(1).replace(".", ",")} ${meta.unit}`;
+  }, [data, meta.unit]);
+
   return (
-    <Card title="Evolução corporal">
-      <div className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1">
+    <section className="ft-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+            PROGRESSÃO DE {meta.label.toUpperCase()}
+          </span>
+          <strong className="mt-0.5 block text-base font-bold tracking-[-0.02em] tabular-nums">
+            {delta ?? meta.label}
+          </strong>
+        </div>
+        <span className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-400">
+          <i className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
+          {meta.label}
+        </span>
+      </div>
+
+      <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {METRICS.map((m) => (
           <button
             key={m.key}
+            type="button"
             onClick={() => setKey(m.key)}
             className={cn(
-              "min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium",
+              "min-h-9 shrink-0 rounded-[11px] border px-3 text-[11px] font-semibold transition-colors",
               key === m.key
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-muted-foreground",
+                ? "border-emerald-400 bg-emerald-400 font-bold text-[#052e22]"
+                : "border-white/[0.08] bg-[#18181b] text-zinc-400",
             )}
           >
             {m.label}
           </button>
         ))}
       </div>
+
       {data.length < 2 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          {data.length === 0 ? "Sem registros de " : "Registre mais uma vez para ver a linha de "}
+        <p className="py-8 text-center text-xs text-zinc-500">
+          {data.length === 0 ? "Sem registros de " : "Registre mais uma vez para ver o gráfico de "}
           {meta.label.toLowerCase()}.
         </p>
       ) : (
-        <div className="h-56 w-full">
+        <div className="h-44 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
-              <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-              <XAxis dataKey="date" stroke="var(--muted-foreground)" fontSize={12} />
-              <YAxis stroke="var(--muted-foreground)" fontSize={12} domain={["auto", "auto"]} />
+            <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
+              <defs>
+                <linearGradient id="ftArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#10b981" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <XAxis
+                dataKey="date"
+                stroke="#52525b"
+                fontSize={10}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis
+                stroke="#52525b"
+                fontSize={10}
+                tickLine={false}
+                axisLine={false}
+                domain={["auto", "auto"]}
+              />
               <Tooltip
                 contentStyle={tooltipStyle}
                 formatter={(v) => [`${v} ${meta.unit}`, meta.label]}
               />
-              <Line
+              <Area
                 type="monotone"
                 dataKey="value"
-                stroke="var(--primary)"
-                strokeWidth={3}
-                dot={{ r: 4, fill: "var(--primary)" }}
+                stroke="#34d399"
+                strokeWidth={2.5}
+                fill="url(#ftArea)"
+                dot={{ r: 3.5, fill: "#09090b", stroke: "#34d399", strokeWidth: 2.5 }}
               />
-            </LineChart>
+            </AreaChart>
           </ResponsiveContainer>
         </div>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -200,28 +298,51 @@ function FrequencyChart({ userId }: { userId: string }) {
     [logs, start],
   );
   const total = data.reduce((a, d) => a + d.treinos, 0);
+
   return (
-    <Card title="Frequência de treinos">
-      <p className="mb-2 text-sm text-muted-foreground">
-        {total} treinos nas últimas {WEEKS} semanas
-      </p>
-      <div className="h-44 w-full">
+    <section className="ft-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+            FREQUÊNCIA SEMANAL
+          </span>
+          <strong className="mt-0.5 block text-base font-bold tracking-[-0.02em] tabular-nums">
+            {total} {total === 1 ? "treino" : "treinos"}
+          </strong>
+        </div>
+        <span className="rounded-[7px] bg-emerald-500/10 px-2 py-1 text-[9px] font-bold tracking-[0.06em] text-emerald-400">
+          ÚLTIMAS {WEEKS} SEM
+        </span>
+      </div>
+      <div className="h-36 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 4, right: 12, bottom: 0, left: -24 }}>
-            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="week" stroke="var(--muted-foreground)" fontSize={12} />
-            <YAxis allowDecimals={false} stroke="var(--muted-foreground)" fontSize={12} />
+          <BarChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: -28 }}>
+            <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
+            <XAxis
+              dataKey="week"
+              stroke="#52525b"
+              fontSize={10}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              allowDecimals={false}
+              stroke="#52525b"
+              fontSize={10}
+              tickLine={false}
+              axisLine={false}
+            />
             <Tooltip
               contentStyle={tooltipStyle}
-              cursor={{ fill: "var(--muted)" }}
+              cursor={{ fill: "rgba(255,255,255,0.03)" }}
               formatter={(v) => [`${v}`, "Treinos"]}
               labelFormatter={(l) => `Semana de ${l}`}
             />
-            <Bar dataKey="treinos" fill="var(--primary)" radius={[6, 6, 0, 0]} />
+            <Bar dataKey="treinos" fill="#34d399" radius={[6, 6, 3, 3]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -234,7 +355,6 @@ function PhotoCompare({ metrics }: { metrics: BodyMetric[] }) {
   const [bId, setBId] = useState<string>("");
   const [angle, setAngle] = useState<"front" | "side">("front");
 
-  // Padrão: primeira e última data com foto.
   useEffect(() => {
     if (withPhotos.length >= 2) {
       setAId((v) => v || withPhotos[0]!.id);
@@ -256,11 +376,15 @@ function PhotoCompare({ metrics }: { metrics: BodyMetric[] }) {
 
   if (withPhotos.length < 2) {
     return (
-      <Card title="Comparar fotos">
-        <p className="py-6 text-center text-sm text-muted-foreground">
+      <section className="ft-card p-4">
+        <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+          COMPARAÇÃO
+        </span>
+        <strong className="mt-0.5 block text-base font-bold">Antes & depois</strong>
+        <p className="py-6 text-center text-xs text-zinc-500">
           Registre fotos em duas datas diferentes para comparar lado a lado.
         </p>
-      </Card>
+      </section>
     );
   }
 
@@ -269,23 +393,36 @@ function PhotoCompare({ metrics }: { metrics: BodyMetric[] }) {
       {fmtDate(m.recorded_at, "dd/MM/yyyy")}
     </SelectItem>
   ));
+
   return (
-    <Card title="Comparar fotos">
-      <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
-        {(["front", "side"] as const).map((k) => (
-          <button
-            key={k}
-            onClick={() => setAngle(k)}
-            className={cn(
-              "min-h-11 rounded-lg text-sm font-medium",
-              angle === k ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-            )}
-          >
-            {k === "front" ? "Frente" : "Lado"}
-          </button>
-        ))}
+    <section className="ft-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+            COMPARAÇÃO
+          </span>
+          <strong className="mt-0.5 block text-base font-bold">Antes & depois</strong>
+        </div>
+        <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-[#18181b] p-1">
+          {(["front", "side"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setAngle(k)}
+              className={cn(
+                "min-h-8 rounded-[8px] px-2.5 text-[11px] font-semibold transition-colors",
+                angle === k
+                  ? "bg-emerald-400 font-bold text-[#052e22]"
+                  : "text-zinc-400 hover:text-foreground",
+              )}
+            >
+              {k === "front" ? "Frente" : "Lado"}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+
+      <div className="grid grid-cols-2 gap-2.5">
         {(
           [
             [aId, setAId, a],
@@ -297,30 +434,37 @@ function PhotoCompare({ metrics }: { metrics: BodyMetric[] }) {
           return (
             <div key={i} className="space-y-2">
               <Select value={id} onValueChange={setId}>
-                <SelectTrigger className="h-11">
+                <SelectTrigger className="h-10 rounded-[11px] border-white/[0.08] bg-[#18181b] text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>{options}</SelectContent>
               </Select>
-              <div className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-xl bg-muted text-xs text-muted-foreground">
+              <div className="relative flex aspect-[3/4] items-center justify-center overflow-hidden rounded-[14px] bg-[#18181b] text-center text-[11px] text-zinc-500">
                 {url ? (
-                  <img
-                    src={url}
-                    alt={`Foto ${angle === "front" ? "de frente" : "de lado"} em ${m ? fmtDate(m.recorded_at, "dd/MM/yyyy") : ""}`}
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
+                  <>
+                    <img
+                      src={url}
+                      alt={`Foto ${angle === "front" ? "de frente" : "de lado"} em ${m ? fmtDate(m.recorded_at, "dd/MM/yyyy") : ""}`}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    {m && (
+                      <span className="absolute bottom-2 left-2 rounded-[7px] bg-[#09090b]/75 px-2 py-1 text-[9px] font-bold uppercase text-white backdrop-blur-md">
+                        {fmtDate(m.recorded_at, "dd MMM")}
+                      </span>
+                    )}
+                  </>
                 ) : path && isFetching ? (
-                  <Loader2 className="animate-spin" />
+                  <Loader2 className="animate-spin text-emerald-400" />
                 ) : (
-                  "Sem foto neste ângulo"
+                  <span className="px-3">Sem foto neste ângulo</span>
                 )}
               </div>
             </div>
           );
         })}
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -339,28 +483,34 @@ function History({ metrics }: { metrics: BodyMetric[] }) {
     },
     onError: (e) => toast.error(errorMessage(e, "Erro ao excluir")),
   });
+
   if (metrics.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-border p-8 text-center">
-        <p className="font-semibold">Nenhum registro ainda</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Toque no + para registrar peso, medidas e fotos.
+      <div className="ft-card border-dashed p-8 text-center">
+        <p className="text-sm font-bold">Nenhum registro ainda</p>
+        <p className="mt-1 text-xs text-zinc-500">
+          Toque no + acima para registrar peso, medidas e fotos.
         </p>
       </div>
     );
   }
+
   return (
-    <Card title="Histórico">
-      <ul className="divide-y divide-border">
+    <section className="ft-card p-4">
+      <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+        REGISTROS SALVOS
+      </span>
+      <h2 className="mb-2 mt-0.5 text-base font-bold">Histórico</h2>
+      <ul className="divide-y divide-white/[0.08]">
         {[...metrics].reverse().map((m) => (
-          <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
-            <div className="min-w-0 text-sm">
-              <p className="font-semibold">{fmtDate(m.recorded_at, "dd/MM/yyyy")}</p>
-              <p className="truncate text-muted-foreground">
+          <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2.5">
+            <div className="min-w-0 text-xs">
+              <p className="font-bold text-foreground">{fmtDate(m.recorded_at, "dd/MM/yyyy")}</p>
+              <p className="mt-0.5 truncate tabular-nums text-zinc-400">
                 {[
                   m.weight_kg !== null && `${m.weight_kg} kg`,
                   m.body_fat_pct !== null && `${m.body_fat_pct}%`,
-                  (m.photo_front_url || m.photo_side_url) && "📷",
+                  (m.photo_front_url || m.photo_side_url) && "Foto anexada",
                 ]
                   .filter(Boolean)
                   .join(" · ") || "—"}
@@ -369,19 +519,19 @@ function History({ metrics }: { metrics: BodyMetric[] }) {
             <Button
               size="icon"
               variant="ghost"
-              className="h-11 w-11"
+              className="h-11 w-11 text-zinc-500 hover:text-rose-400"
               aria-label="Excluir registro"
               disabled={remove.isPending}
               onClick={() => {
                 if (confirm("Excluir este registro e suas fotos?")) remove.mutate(m);
               }}
             >
-              <Trash2 />
+              <Trash2 className="h-4 w-4" />
             </Button>
           </li>
         ))}
       </ul>
-    </Card>
+    </section>
   );
 }
 
@@ -407,19 +557,21 @@ function PhotoField({
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
   function pick(f: File | null) {
     if (!f) return onChange(null);
     if (!PHOTO_TYPES.includes(f.type)) return void toast.error("Use uma foto .jpg, .png ou .webp");
     if (f.size > MAX_UPLOAD_BYTES) return void toast.error("A foto passa de 10 MB");
     onChange(f);
   }
+
   return (
-    <label className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border border-dashed border-border bg-muted/40 text-xs text-muted-foreground">
+    <label className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-[14px] border border-dashed border-white/15 bg-[#18181b] text-xs font-medium text-zinc-400 transition-colors hover:border-emerald-500/40">
       {preview ? (
         <img src={preview} alt={label} className="h-full w-full object-cover" />
       ) : (
         <>
-          <Camera className="h-6 w-6" /> {label}
+          <Camera className="h-6 w-6 text-emerald-400" /> {label}
         </>
       )}
       <input
@@ -502,7 +654,9 @@ function MetricForm({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="space-y-1.5">
-        <Label htmlFor="m-date">Data</Label>
+        <Label htmlFor="m-date" className="text-xs font-semibold text-zinc-400">
+          Data
+        </Label>
         <Input
           id="m-date"
           type="date"
@@ -510,13 +664,13 @@ function MetricForm({ onDone }: { onDone: () => void }) {
           max={format(new Date(), "yyyy-MM-dd")}
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="h-11"
+          className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
         />
       </div>
       <div className="grid grid-cols-2 gap-3">
         {METRICS.map((m) => (
           <div key={m.key} className="space-y-1.5">
-            <Label htmlFor={`m-${m.key}`}>
+            <Label htmlFor={`m-${m.key}`} className="text-xs font-semibold text-zinc-400">
               {m.label} ({m.unit})
             </Label>
             <Input
@@ -524,7 +678,7 @@ function MetricForm({ onDone }: { onDone: () => void }) {
               inputMode="decimal"
               value={vals[m.key]}
               onChange={(e) => setVals({ ...vals, [m.key]: e.target.value })}
-              className="h-11"
+              className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f] tabular-nums"
             />
           </div>
         ))}
@@ -534,10 +688,21 @@ function MetricForm({ onDone }: { onDone: () => void }) {
         <PhotoField label="Foto de lado" file={side} onChange={setSide} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="m-notes">Observações</Label>
-        <Textarea id="m-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <Label htmlFor="m-notes" className="text-xs font-semibold text-zinc-400">
+          Observações
+        </Label>
+        <Textarea
+          id="m-notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
+        />
       </div>
-      <Button type="submit" className="h-12 w-full" disabled={save.isPending || !hasData}>
+      <Button
+        type="submit"
+        className="ft-cta h-12 w-full rounded-[15px] text-sm hover:bg-emerald-400"
+        disabled={save.isPending || !hasData}
+      >
         {save.isPending && <Loader2 className="animate-spin" />} Salvar registro
       </Button>
     </form>

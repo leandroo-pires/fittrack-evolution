@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Download, Loader2, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
@@ -9,7 +9,12 @@ import { PrivacyCard } from "@/components/app/privacy-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { profileQuery } from "@/lib/queries";
+import {
+  exercisesQuery,
+  profileQuery,
+  workoutLogsQuery,
+  workoutsQuery,
+} from "@/lib/queries";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
@@ -23,13 +28,28 @@ export const Route = createFileRoute("/_app/perfil")({
 
 function ProfilePage() {
   const { user } = useAuth();
+  const userId = user?.id ?? "";
   const navigate = useNavigate();
   const qc = useQueryClient();
+
   const {
     data: profile,
     isLoading,
     error,
-  } = useQuery({ ...profileQuery(user?.id ?? ""), enabled: !!user });
+  } = useQuery({ ...profileQuery(userId), enabled: !!user });
+  const { data: workouts = [] } = useQuery({ ...workoutsQuery(userId), enabled: !!user });
+  const { data: exercises = [] } = useQuery({ ...exercisesQuery(), enabled: !!user });
+  const { data: logs = [] } = useQuery({
+    ...workoutLogsQuery(userId, "2020-01-01T00:00:00.000Z"),
+    enabled: !!user,
+  });
+
+  const initials = useMemo(() => {
+    const src = (profile?.full_name?.trim() || profile?.username || user?.email || "FT").trim();
+    const parts = src.split(/\s+/);
+    if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
+    return src.slice(0, 2).toUpperCase();
+  }, [profile, user?.email]);
 
   async function logout() {
     await supabase.auth.signOut();
@@ -38,20 +58,81 @@ function ProfilePage() {
   }
 
   return (
-    <>
-      <PageHeader title="Perfil" subtitle={user?.email ?? ""} />
-      <div className="space-y-4 p-4">
-        {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-primary" />}
-        {error && <p className="text-sm text-destructive">Não foi possível carregar o perfil.</p>}
-        {profile && <ProfileForm key={profile.id} profile={profile} />}
+    <div className="ft-screen">
+      <PageHeader eyebrow="ÁREA DO ATLETA" title="Perfil" />
+
+      <div className="space-y-4 px-[18px] pb-4 pt-1">
+        {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400" />}
+        {error && <p className="text-sm text-rose-400">Não foi possível carregar o perfil.</p>}
+
+        {profile && (
+          <>
+            {/* Hero do Atleta */}
+            <section className="flex items-center gap-3.5 px-0.5 pb-1">
+              <div className="relative grid h-[67px] w-[67px] shrink-0 place-items-center rounded-[22px] bg-gradient-to-br from-emerald-300 to-emerald-500 text-[20px] font-extrabold text-[#042f22]">
+                {initials}
+                <span className="absolute -right-0.5 bottom-1 h-3.5 w-3.5 rounded-full border-[3px] border-[#09090b] bg-emerald-400" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-[20px] font-bold tracking-[-0.03em]">
+                  {profile.full_name?.trim() || profile.username}
+                </h2>
+                <p className="mb-2 truncate text-xs text-zinc-500">
+                  @{profile.username} · {user?.email}
+                </p>
+                <div className="inline-flex items-center gap-1.5 rounded-[7px] bg-emerald-500/10 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.06em] text-emerald-400">
+                  ATLETA FITTRACK
+                </div>
+              </div>
+            </section>
+
+            {/* Estatísticas Rápidas */}
+            <div className="grid grid-cols-3 border-y border-white/[0.08] py-3.5 text-center">
+              <div className="border-r border-white/[0.08]">
+                <strong className="block text-[17px] font-bold tabular-nums">{logs.length}</strong>
+                <span className="text-[10px] text-zinc-500">Treinos</span>
+              </div>
+              <div className="border-r border-white/[0.08]">
+                <strong className="block text-[17px] font-bold tabular-nums">
+                  {workouts.length}
+                </strong>
+                <span className="text-[10px] text-zinc-500">Fichas</span>
+              </div>
+              <div>
+                <strong className="block text-[17px] font-bold tabular-nums">
+                  {exercises.length}
+                </strong>
+                <span className="text-[10px] text-zinc-500">Exercícios</span>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Importar Ficha por Código (Card Emerald Figma) */}
         <ImportCard />
+
+        {/* Banner PWA */}
         <InstallCard />
+
+        {/* Edição de Dados da Conta */}
+        {profile && <ProfileForm key={profile.id} profile={profile} />}
+
+        {/* Privacidade e Exportação */}
         <PrivacyCard />
-        <Button variant="secondary" className="h-12 w-full text-destructive" onClick={logout}>
-          <LogOut /> Sair da conta
-        </Button>
+
+        <button
+          type="button"
+          onClick={logout}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-[15px] border border-rose-500/20 bg-rose-500/[0.08] text-xs font-bold text-rose-400 transition-colors hover:bg-rose-500/15"
+        >
+          <LogOut className="h-4 w-4" /> Sair da conta
+        </button>
+
+        <p className="pt-2 text-center text-[9px] font-bold uppercase tracking-[0.13em] text-zinc-700">
+          FITTRACK · PWA
+        </p>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -85,30 +166,42 @@ function ProfileForm({ profile }: { profile: Profile }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-card p-4">
-      <div className="space-y-1.5">
-        <Label htmlFor="p-user">Nome de usuário</Label>
-        <Input
-          id="p-user"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          autoCapitalize="none"
-          className="h-11"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="p-name">Nome</Label>
-        <Input
-          id="p-name"
-          value={fullName}
-          onChange={(e) => setFullName(e.target.value)}
-          className="h-11"
-        />
-      </div>
-      <Button type="submit" className="h-12 w-full" disabled={save.isPending}>
-        {save.isPending && <Loader2 className="animate-spin" />} Salvar perfil
-      </Button>
-    </form>
+    <section className="space-y-2">
+      <p className="ft-eyebrow px-1">CONTA E DADOS</p>
+      <form onSubmit={submit} className="ft-card space-y-3.5 p-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="p-user" className="text-xs font-semibold text-zinc-400">
+            Nome de usuário
+          </Label>
+          <Input
+            id="p-user"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoCapitalize="none"
+            className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="p-name" className="text-xs font-semibold text-zinc-400">
+            Nome completo
+          </Label>
+          <Input
+            id="p-name"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
+          />
+        </div>
+        <Button
+          type="submit"
+          variant="secondary"
+          className="h-11 w-full rounded-[13px] bg-[#18181b] text-xs font-bold hover:bg-zinc-800"
+          disabled={save.isPending}
+        >
+          {save.isPending && <Loader2 className="animate-spin" />} Salvar alterações
+        </Button>
+      </form>
+    </section>
   );
 }
 
@@ -138,26 +231,37 @@ function ImportCard() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-card p-4">
-      <div>
-        <h2 className="font-display text-lg font-bold">Importar ficha</h2>
-        <p className="text-sm text-muted-foreground">
-          Digite o código que um amigo compartilhou. Você recebe uma cópia independente, com os
-          exercícios.
-        </p>
+    <form
+      onSubmit={submit}
+      className="rounded-[20px] border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.11] via-[#121215] to-[#121215] p-4"
+    >
+      <div className="mb-3 grid h-[38px] w-[38px] place-items-center rounded-[12px] bg-emerald-500/15 text-emerald-400">
+        <Download className="h-[18px] w-[18px]" />
       </div>
-      <Input
-        value={code}
-        onChange={(e) => setCode(e.target.value.toUpperCase())}
-        placeholder="Ex.: K7M2QX"
-        maxLength={12}
-        autoCapitalize="characters"
-        className="h-12 text-center font-display text-xl tracking-widest"
-        aria-label="Código da ficha"
-      />
-      <Button type="submit" className="h-12 w-full" disabled={importCode.isPending || !code.trim()}>
-        {importCode.isPending ? <Loader2 className="animate-spin" /> : <Download />} Importar
-      </Button>
+      <p className="ft-eyebrow mb-1">TREINE EM CONJUNTO</p>
+      <h3 className="mb-1 text-base font-bold tracking-[-0.02em]">Importar ficha por código</h3>
+      <p className="mb-3.5 text-[11px] leading-relaxed text-zinc-400">
+        Insira o código compartilhado por um amigo para copiar a ficha e os exercícios.
+      </p>
+      <div className="flex gap-2">
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          placeholder="Ex.: K7M2QX"
+          maxLength={12}
+          autoCapitalize="characters"
+          aria-label="Código da ficha"
+          className="h-12 min-w-0 flex-1 rounded-[13px] border border-white/[0.08] bg-[#0e0e11] px-3.5 text-xs font-bold uppercase tracking-widest text-foreground outline-hidden placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-600 focus:border-emerald-500"
+        />
+        <button
+          type="submit"
+          disabled={importCode.isPending || !code.trim()}
+          className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-[13px] bg-emerald-500 px-4 text-xs font-extrabold text-[#042f22] transition-opacity disabled:opacity-45"
+        >
+          {importCode.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          Importar
+        </button>
+      </div>
     </form>
   );
 }
