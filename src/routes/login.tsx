@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { Dumbbell, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { BrandIcon } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,12 +71,12 @@ function LoginPage() {
       <div className="pointer-events-none absolute -top-36 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
       <div className="relative mx-auto w-full">
         <div className="mb-8 flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-[16px] bg-gradient-primary text-[#031a12] shadow-glow">
-            <Dumbbell className="h-6 w-6" strokeWidth={2.2} />
-          </div>
+          <BrandIcon className="h-12 w-12 drop-shadow-[0_8px_24px_rgba(16,185,129,0.25)]" />
           <div>
             <p className="ft-eyebrow mb-1">PERFORMANCE & EVOLUÇÃO</p>
-            <h1 className="text-[28px] font-extrabold leading-none tracking-[-0.04em]">FitTrack</h1>
+            <h1 className="text-[28px] font-medium leading-none tracking-[-0.055em]">
+              Fit<span className="font-extrabold">Track</span>
+            </h1>
           </div>
         </div>
         {!supabaseConfigured && (

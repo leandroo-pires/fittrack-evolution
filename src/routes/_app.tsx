@@ -1,5 +1,5 @@
 import { createFileRoute, Navigate, Outlet } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { BrandIcon } from "@/components/BrandLogo";
 import { BottomNav } from "@/components/app/bottom-nav";
 import { useAuth } from "@/lib/auth";
 
@@ -13,7 +13,7 @@ function AppLayout() {
   if (loading) {
     return (
       <div className="flex min-h-svh items-center justify-center bg-background">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <BrandIcon className="h-14 w-14 animate-pulse" />
       </div>
     );
   }
