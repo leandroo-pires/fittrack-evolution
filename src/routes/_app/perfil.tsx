@@ -9,12 +9,7 @@ import { PrivacyCard } from "@/components/app/privacy-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  exercisesQuery,
-  profileQuery,
-  workoutLogsQuery,
-  workoutsQuery,
-} from "@/lib/queries";
+import { exercisesQuery, profileQuery, workoutLogsQuery, workoutsQuery } from "@/lib/queries";
 import { removeUserAvatar, uploadUserAvatar } from "@/lib/avatar";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";

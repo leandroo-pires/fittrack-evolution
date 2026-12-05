@@ -56,10 +56,7 @@ function WorkoutsPage() {
   const { data = [], isLoading } = useQuery({ ...workoutsQuery(userId), enabled: !!user });
   const { data: profile } = useQuery({ ...profileQuery(userId), enabled: !!user });
 
-  const fourWeeksAgo = useMemo(
-    () => startOfWeek(subWeeks(new Date(), 3), { weekStartsOn: 1 }),
-    [],
-  );
+  const fourWeeksAgo = useMemo(() => startOfWeek(subWeeks(new Date(), 3), { weekStartsOn: 1 }), []);
   const { data: recentLogs = [] } = useQuery({
     ...workoutLogsQuery(userId, fourWeeksAgo.toISOString()),
     enabled: !!user,

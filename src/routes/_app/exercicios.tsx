@@ -111,7 +111,9 @@ function ExercisesPage() {
 
         {/* Grid 2 Colunas */}
         <div className="grid grid-cols-2 gap-3 pb-4">
-          {isLoading && <Loader2 className="col-span-2 mx-auto mt-10 animate-spin text-emerald-400" />}
+          {isLoading && (
+            <Loader2 className="col-span-2 mx-auto mt-10 animate-spin text-emerald-400" />
+          )}
           {error && (
             <p className="col-span-2 text-sm text-rose-400">Erro ao carregar exercícios.</p>
           )}
@@ -128,11 +130,7 @@ function ExercisesPage() {
               className="group relative overflow-hidden rounded-[18px] border border-white/[0.08] bg-[#121215] text-left transition-transform active:scale-[0.985]"
             >
               <div className="relative h-[116px] w-full overflow-hidden bg-[#18181b]">
-                <ExerciseMedia
-                  url={ex.media_url}
-                  type={ex.media_type}
-                  className="h-full w-full"
-                />
+                <ExerciseMedia url={ex.media_url} type={ex.media_type} className="h-full w-full" />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/55" />
                 <span className="absolute left-2.5 top-2.5 z-10 rounded-[6px] bg-[#09090b]/75 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-zinc-300 backdrop-blur-md">
                   {String(index + 1).padStart(2, "0")}

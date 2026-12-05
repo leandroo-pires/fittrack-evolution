@@ -1,15 +1,7 @@
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Loader2,
-  Plus,
-  X,
-} from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { ExerciseMedia } from "@/components/app/media";
 import { useAuth } from "@/lib/auth";
@@ -280,8 +272,7 @@ function ActiveWorkout() {
     setWeight(
       String(Math.max(0, Math.round(((Number(weight.replace(",", ".")) || 0) + d) * 10) / 10)),
     );
-  const bumpReps = (d: number) =>
-    setReps(String(Math.max(0, Math.round((Number(reps) || 0) + d))));
+  const bumpReps = (d: number) => setReps(String(Math.max(0, Math.round((Number(reps) || 0) + d))));
 
   return (
     <main className="relative mx-auto min-h-svh w-full max-w-[430px] overflow-x-hidden bg-background pb-32 min-[500px]:shadow-[0_0_80px_rgba(0,0,0,0.85)]">
@@ -401,10 +392,7 @@ function ActiveWorkout() {
 
                 if (done) {
                   return (
-                    <div
-                      key={i}
-                      className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2"
-                    >
+                    <div key={i} className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
                       <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
                         {i + 1}
                       </span>
@@ -553,7 +541,11 @@ function ActiveWorkout() {
             disabled={finishing}
             className="ft-cta mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[16px] text-sm transition-transform active:scale-[0.985]"
           >
-            {finishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            {finishing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Check className="h-4 w-4" />
+            )}
             Finalizar treino
           </button>
         )}

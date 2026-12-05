@@ -42,12 +42,10 @@ export async function uploadUserAvatar(userId: string, file: File): Promise<stri
   const ext = blob.type === "image/webp" ? "webp" : "jpg";
   const filePath = `${userId}/avatar.${ext}`;
 
-  const { error: uploadError } = await supabase.storage
-    .from(AVATAR_BUCKET)
-    .upload(filePath, blob, {
-      contentType: blob.type,
-      upsert: true,
-    });
+  const { error: uploadError } = await supabase.storage.from(AVATAR_BUCKET).upload(filePath, blob, {
+    contentType: blob.type,
+    upsert: true,
+  });
   if (uploadError) throw uploadError;
 
   const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(filePath);
@@ -68,9 +66,6 @@ export async function removeUserAvatar(userId: string): Promise<void> {
     .from(AVATAR_BUCKET)
     .remove([`${userId}/avatar.webp`, `${userId}/avatar.jpg`]);
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ avatar_url: null })
-    .eq("id", userId);
+  const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", userId);
   if (error) throw error;
 }

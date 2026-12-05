@@ -1,28 +1,51 @@
 # FitTrack Evolution
 
-Aplicação web mobile-first (PWA) para acompanhamento de treinos, execução com timer ativo, biblioteca de mídia de exercícios e registro de evolução corporal.
+PWA mobile-first para acompanhar treinos, executar a ficha com timer de descanso, manter uma biblioteca de exercícios com mídia e registrar a evolução corporal.
 
-## Stack Tecnológica
+## Stack
 
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, shadcn/ui
-- **Backend & Storage:** Supabase (PostgreSQL, Auth, RLS, RPCs e Storage)
-- **Deploy & Hosting:** Cloudflare Workers / Pages
-
----
+- **Frontend:** React 19, TypeScript, TanStack Start/Router/Query, Tailwind CSS v4, shadcn/ui
+- **Backend:** Supabase (PostgreSQL, Auth, RLS, RPCs e Storage)
+- **Hospedagem:** Cloudflare Workers (build via Nitro)
+- **Runtime/pacotes:** Bun
 
 ## Pré-requisitos
 
-- [Bun](https://bun.sh/) (v1.0 ou superior)
-- Conta e projeto configurados no [Supabase](https://supabase.com/)
-- Conta no [Cloudflare](https://dash.cloudflare.com/) (para deploy)
+- [Bun](https://bun.sh/) 1.x
+- Projeto no [Supabase](https://supabase.com/)
+- Conta no [Cloudflare](https://dash.cloudflare.com/) (deploy)
 
----
+## Setup local
 
-## Configuração Local (Setup)
+```bash
+git clone https://github.com/leandroo-pires/fittrack-evolution.git
+cd fittrack-evolution
+bun install
+cp .env.example .env.local   # preencha com a URL e a anon key do Supabase
+bun run dev
+```
 
-1. **Clone o repositório e instale as dependências:**
-   ```bash
-   git clone [https://github.com/leandroo-pires/fittrack-evolution.git](https://github.com/leandroo-pires/fittrack-evolution.git)
-   cd fittrack-evolution
-   bun install
+## Supabase
 
+O banco precisa ter tabelas, políticas RLS, triggers e as RPCs `save_workout`, `finish_workout`, `import_workout` e `delete_my_account`, além dos buckets:
+
+| Bucket           | Acesso                                   |
+| ---------------- | ---------------------------------------- |
+| `exercise-media` | público                                  |
+| `avatars`        | público                                  |
+| `progress-photos`| privado, restrito à pasta do próprio UID |
+
+Em Authentication > URL Configuration, cadastre a URL de produção e `http://localhost:8080` como redirects permitidos.
+
+## Scripts
+
+| Comando             | O que faz              |
+| ------------------- | ---------------------- |
+| `bun run dev`       | servidor de desenvolvimento |
+| `bun run build`     | build de produção      |
+| `bun run test`      | testes (Vitest)        |
+| `bun run lint`      | ESLint + Prettier      |
+
+## Deploy (Cloudflare)
+
+Pushes na `main` disparam o build no Cloudflare. Mantenha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nas variáveis de ambiente (Production e Preview), definidas **antes** do build, pois o Vite as embute no bundle.

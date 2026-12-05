@@ -164,7 +164,9 @@ function EvolutionPage() {
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold tracking-[-0.03em]">Novo registro</DialogTitle>
+            <DialogTitle className="text-lg font-bold tracking-[-0.03em]">
+              Novo registro
+            </DialogTitle>
           </DialogHeader>
           {adding && <MetricForm onDone={() => setAdding(false)} />}
         </DialogContent>

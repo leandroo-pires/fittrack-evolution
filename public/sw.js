@@ -4,7 +4,7 @@
  * - Só intercepta GET da mesma origem: Supabase, fontes e qualquer outro domínio passam direto.
  * - Dados (treinos, fotos, etc.) NUNCA são cacheados aqui: vêm sempre do Supabase.
  * Para forçar a renovação dos caches, aumente VERSION. */
-const VERSION = "v1";
+const VERSION = "v2";
 const ASSETS_CACHE = `fittrack-assets-${VERSION}`;
 const PAGES_CACHE = `fittrack-pages-${VERSION}`;
 const OFFLINE_URL = "/offline.html";
