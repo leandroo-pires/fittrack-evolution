@@ -116,7 +116,6 @@
   --shadow-glow: 0 10px 40px -10px color-mix(in oklab, var(--primary) 55%, transparent);
 }
 
-
 @layer base {
   * {
     border-color: var(--color-border);

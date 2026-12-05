@@ -2,7 +2,11 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 
-interface AuthState { session: Session | null; user: User | null; loading: boolean }
+interface AuthState {
+  session: Session | null;
+  user: User | null;
+  loading: boolean;
+}
 const AuthContext = createContext<AuthState>({ session: null, user: null, loading: true });
 
 export function AuthProvider({ children }: { children: ReactNode }) {

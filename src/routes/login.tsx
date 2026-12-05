@@ -25,6 +25,7 @@ function LoginPage() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   useEffect(() => {
     if (user) void navigate({ to: "/treinos" });
@@ -39,7 +40,8 @@ function LoginPage() {
         if (error) throw error;
       } else {
         const { data, error } = await supabase.auth.signUp({
-          email, password,
+          email,
+          password,
           options: { emailRedirectTo: window.location.origin, data: { full_name: name } },
         });
         if (error) throw error;
@@ -50,6 +52,17 @@ function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function forgotPassword() {
+    if (!email) return void toast.error("Digite seu e-mail primeiro");
+    setBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/redefinir-senha`,
+    });
+    setBusy(false);
+    if (error) return void toast.error(error.message);
+    setResetSent(true);
   }
 
   return (
@@ -70,14 +83,38 @@ function LoginPage() {
             Conexão com o Supabase não configurada (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).
           </p>
         )}
-        {sent ? (
+        {resetSent ? (
+          <div className="rounded-2xl border border-border bg-card p-6 text-center">
+            <h2 className="font-display text-xl font-bold">Verifique seu e-mail</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Se houver uma conta para {email}, enviamos um link para redefinir a senha.
+            </p>
+            <Button variant="secondary" className="mt-4 h-11" onClick={() => setResetSent(false)}>
+              Voltar
+            </Button>
+          </div>
+        ) : sent ? (
           <div className="rounded-2xl border border-border bg-card p-6 text-center">
             <h2 className="font-display text-xl font-bold">Confirme seu e-mail</h2>
-            <p className="mt-2 text-sm text-muted-foreground">Enviamos um link para {email}. Abra-o para ativar sua conta.</p>
-            <Button variant="secondary" className="mt-4" onClick={() => { setSent(false); setMode("login"); }}>Voltar</Button>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Enviamos um link para {email}. Abra-o para ativar sua conta.
+            </p>
+            <Button
+              variant="secondary"
+              className="mt-4"
+              onClick={() => {
+                setSent(false);
+                setMode("login");
+              }}
+            >
+              Voltar
+            </Button>
           </div>
         ) : (
-          <form onSubmit={submit} className="space-y-4 rounded-2xl border border-border bg-card p-5">
+          <form
+            onSubmit={submit}
+            className="space-y-4 rounded-2xl border border-border bg-card p-5"
+          >
             <Tabs value={mode} onValueChange={(v) => setMode(v as "login" | "signup")}>
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="login">Entrar</TabsTrigger>
@@ -87,21 +124,53 @@ function LoginPage() {
             {mode === "signup" && (
               <div className="space-y-1.5">
                 <Label htmlFor="name">Nome</Label>
-                <Input id="name" value={name} onChange={(e) => setName(e.target.value)} className="h-12" />
+                <Input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="h-12"
+                />
               </div>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="email">E-mail</Label>
-              <Input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12" />
+              <Input
+                id="email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="h-12"
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="password">Senha</Label>
-              <Input id="password" type="password" required minLength={6} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" />
+              <Input
+                id="password"
+                type="password"
+                required
+                minLength={6}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-12"
+              />
             </div>
             <Button type="submit" disabled={busy} className="h-12 w-full text-base font-semibold">
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
               {mode === "login" ? "Entrar" : "Criar conta"}
             </Button>
+            {mode === "login" && (
+              <button
+                type="button"
+                onClick={forgotPassword}
+                disabled={busy}
+                className="min-h-11 w-full text-sm text-muted-foreground underline-offset-4 hover:underline"
+              >
+                Esqueci minha senha
+              </button>
+            )}
           </form>
         )}
       </div>

@@ -5,14 +5,18 @@ const key = import.meta.env["VITE_SUPABASE_ANON_KEY"] as string | undefined;
 
 export const supabaseConfigured = Boolean(url && key);
 
-export const supabase = createClient(url || "https://missing.supabase.co", key || "missing-anon-key", {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-    ...(typeof window !== "undefined" ? { storage: window.localStorage } : {}),
+export const supabase = createClient(
+  url || "https://missing.supabase.co",
+  key || "missing-anon-key",
+  {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      ...(typeof window !== "undefined" ? { storage: window.localStorage } : {}),
+    },
   },
-});
+);
 
 export const EXERCISE_BUCKET = "exercise-media";
 export const PHOTO_BUCKET = "progress-photos";
