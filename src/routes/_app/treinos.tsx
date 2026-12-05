@@ -29,6 +29,7 @@ import { exercisesQuery, workoutsQuery, type WorkoutWithItems } from "@/lib/quer
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
+import { errorMessage } from "@/lib/errors";
 
 export const Route = createFileRoute("/_app/treinos")({
   head: () => pageHead("Treinos", "Suas fichas de treino de musculação."),
@@ -209,7 +210,7 @@ function WorkoutForm({
       toast.success("Ficha salva");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao salvar"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao salvar")),
   });
 
   const duplicate = useMutation({
@@ -223,7 +224,7 @@ function WorkoutForm({
       toast.success("Ficha duplicada");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao duplicar"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao duplicar")),
   });
 
   const remove = useMutation({
@@ -237,7 +238,7 @@ function WorkoutForm({
       toast.success("Ficha excluída");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao excluir"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao excluir")),
   });
 
   function submit(e: FormEvent) {

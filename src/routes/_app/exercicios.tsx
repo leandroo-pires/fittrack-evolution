@@ -22,6 +22,7 @@ import { EXERCISE_BUCKET, supabase } from "@/lib/supabase";
 import { MAX_UPLOAD_BYTES, MUSCLE_GROUPS, type Exercise, type MediaType } from "@/lib/types";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/exercicios")({
@@ -223,7 +224,7 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
       toast.success("Exercício salvo");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao salvar"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao salvar")),
   });
 
   const remove = useMutation({
@@ -238,7 +239,7 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
       toast.success("Exercício excluído");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao excluir"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao excluir")),
   });
 
   function submit(e: FormEvent) {

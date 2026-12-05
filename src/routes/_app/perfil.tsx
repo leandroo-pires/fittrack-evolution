@@ -11,6 +11,7 @@ import { profileQuery } from "@/lib/queries";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
+import { errorMessage } from "@/lib/errors";
 import type { Profile } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/perfil")({
@@ -71,7 +72,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
       await qc.invalidateQueries({ queryKey: ["profile"] });
       toast.success("Perfil atualizado");
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao salvar"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao salvar")),
   });
 
   function submit(e: FormEvent) {
@@ -124,7 +125,7 @@ function ImportCard() {
       setCode("");
       void navigate({ to: "/treinos" });
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao importar"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao importar")),
   });
 
   function submit(e: FormEvent) {

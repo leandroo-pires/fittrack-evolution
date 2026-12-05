@@ -40,6 +40,7 @@ import { PHOTO_BUCKET, supabase } from "@/lib/supabase";
 import { MAX_UPLOAD_BYTES, type BodyMetric } from "@/lib/types";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/evolucao")({
@@ -336,7 +337,7 @@ function History({ metrics }: { metrics: BodyMetric[] }) {
       await qc.invalidateQueries({ queryKey: ["body_metrics"] });
       toast.success("Registro excluído");
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao excluir"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao excluir")),
   });
   if (metrics.length === 0) {
     return (
@@ -489,7 +490,7 @@ function MetricForm({ onDone }: { onDone: () => void }) {
       toast.success("Registro salvo");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Erro ao salvar"),
+    onError: (e) => toast.error(errorMessage(e, "Erro ao salvar")),
   });
 
   function submit(e: FormEvent) {
