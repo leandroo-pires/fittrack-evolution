@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Download, Loader2, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
+import { InstallCard } from "@/components/app/install-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,6 +44,7 @@ function ProfilePage() {
         {error && <p className="text-sm text-destructive">Não foi possível carregar o perfil.</p>}
         {profile && <ProfileForm key={profile.id} profile={profile} />}
         <ImportCard />
+        <InstallCard />
         <Button variant="secondary" className="h-12 w-full text-destructive" onClick={logout}>
           <LogOut /> Sair da conta
         </Button>

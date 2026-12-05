@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "FitTrack — Treinos e evolução",
+  "short_name": "FitTrack",
+  "description": "Gerencie seus treinos de musculação e acompanhe sua evolução corporal.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/treinos",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "categories": ["health", "fitness", "lifestyle"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <title>FitTrack — sem conexão</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; align-items: center; justify-content: center; padding: 24px;
+        background: #09090b; color: #fafafa; text-align: center;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main { max-width: 22rem; }
+      .logo { width: 72px; height: 72px; border-radius: 20px; margin: 0 auto 20px; }
+      h1 { font-size: 1.4rem; margin: 0 0 8px; }
+      p { margin: 0 0 24px; color: #a1a1aa; line-height: 1.5; }
+      button {
+        min-height: 48px; padding: 0 28px; border: 0; border-radius: 12px;
+        background: #00bc7d; color: #04261a; font-size: 1rem; font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="logo" src="/icons/icon-192.png" alt="" />
+      <h1>Sem conexão</h1>
+      <p>O FitTrack precisa de internet para carregar seus treinos e registros. Verifique a conexão e tente de novo.</p>
+      <button onclick="location.reload()">Tentar de novo</button>
+    </main>
+  </body>
+</html>
