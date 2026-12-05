@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { Dumbbell, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -157,6 +157,15 @@ function LoginPage() {
                 className="h-12"
               />
             </div>
+            {mode === "signup" && (
+              <p className="text-xs text-muted-foreground">
+                Ao criar a conta, você concorda com a{" "}
+                <Link to="/privacidade" className="text-primary underline underline-offset-4">
+                  Política de privacidade
+                </Link>
+                . Suas fotos de evolução ficam privadas e você pode excluir tudo quando quiser.
+              </p>
+            )}
             <Button type="submit" disabled={busy} className="h-12 w-full text-base font-semibold">
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
               {mode === "login" ? "Entrar" : "Criar conta"}

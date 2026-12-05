@@ -5,6 +5,7 @@ import { Download, Loader2, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { InstallCard } from "@/components/app/install-card";
+import { PrivacyCard } from "@/components/app/privacy-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,6 +46,7 @@ function ProfilePage() {
         {profile && <ProfileForm key={profile.id} profile={profile} />}
         <ImportCard />
         <InstallCard />
+        <PrivacyCard />
         <Button variant="secondary" className="h-12 w-full text-destructive" onClick={logout}>
           <LogOut /> Sair da conta
         </Button>
