@@ -35,6 +35,8 @@ O banco precisa ter tabelas, políticas RLS, triggers e as RPCs `save_workout`, 
 | `avatars`        | público                                  |
 | `progress-photos`| privado, restrito à pasta do próprio UID |
 
+O schema fica versionado em `supabase/` (veja `supabase/README.md`; comandos `bun run db:pull` e `db:push`).
+
 Em Authentication > URL Configuration, cadastre a URL de produção e `http://localhost:8080` como redirects permitidos.
 
 ## Scripts
@@ -45,6 +47,7 @@ Em Authentication > URL Configuration, cadastre a URL de produção e `http://lo
 | `bun run build`     | build de produção      |
 | `bun run test`      | testes (Vitest)        |
 | `bun run lint`      | ESLint + Prettier      |
+| `bun run db:pull`   | exporta o schema do Supabase para `supabase/migrations/` |
 
 ## Deploy (Cloudflare)
 
