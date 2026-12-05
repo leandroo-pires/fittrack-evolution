@@ -20,3 +20,4 @@ export const supabase = createClient(
 
 export const EXERCISE_BUCKET = "exercise-media";
 export const PHOTO_BUCKET = "progress-photos";
+export const AVATAR_BUCKET = "avatars";

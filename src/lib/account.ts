@@ -1,4 +1,4 @@
-import { supabase, EXERCISE_BUCKET, PHOTO_BUCKET } from "./supabase";
+import { supabase, AVATAR_BUCKET, EXERCISE_BUCKET, PHOTO_BUCKET } from "./supabase";
 
 const PAGE = 1000;
 
@@ -72,6 +72,7 @@ async function removeFolder(bucket: string, folder: string) {
  * a conta é mantida para a pessoa poder tentar de novo.
  */
 export async function deleteMyAccount(userId: string) {
+  await removeFolder(AVATAR_BUCKET, userId);
   await removeFolder(PHOTO_BUCKET, userId);
   await removeFolder(EXERCISE_BUCKET, userId);
   const { error } = await supabase.rpc("delete_my_account");

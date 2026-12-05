@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
-import { Download, Loader2, LogOut } from "lucide-react";
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Camera, Download, Loader2, LogOut, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { InstallCard } from "@/components/app/install-card";
@@ -15,6 +15,7 @@ import {
   workoutLogsQuery,
   workoutsQuery,
 } from "@/lib/queries";
+import { removeUserAvatar, uploadUserAvatar } from "@/lib/avatar";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
@@ -31,6 +32,7 @@ function ProfilePage() {
   const userId = user?.id ?? "";
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const {
     data: profile,
@@ -51,6 +53,33 @@ function ProfilePage() {
     return src.slice(0, 2).toUpperCase();
   }, [profile, user?.email]);
 
+  const uploadAvatar = useMutation({
+    mutationFn: (file: File) => uploadUserAvatar(userId, file),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["profile"] });
+      toast.success("Foto de perfil atualizada");
+    },
+    onError: (e) => toast.error(errorMessage(e, "Erro ao atualizar foto")),
+  });
+
+  const deleteAvatar = useMutation({
+    mutationFn: () => removeUserAvatar(userId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["profile"] });
+      toast.success("Foto de perfil removida");
+    },
+    onError: (e) => toast.error(errorMessage(e, "Erro ao remover foto")),
+  });
+
+  const busyAvatar = uploadAvatar.isPending || deleteAvatar.isPending;
+
+  function handleAvatarChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !userId) return;
+    uploadAvatar.mutate(file);
+  }
+
   async function logout() {
     await supabase.auth.signOut();
     qc.clear();
@@ -69,9 +98,45 @@ function ProfilePage() {
           <>
             {/* Hero do Atleta */}
             <section className="flex items-center gap-3.5 px-0.5 pb-1">
-              <div className="relative grid h-[67px] w-[67px] shrink-0 place-items-center rounded-[22px] bg-gradient-to-br from-emerald-300 to-emerald-500 text-[20px] font-extrabold text-[#042f22]">
-                {initials}
-                <span className="absolute -right-0.5 bottom-1 h-3.5 w-3.5 rounded-full border-[3px] border-[#09090b] bg-emerald-400" />
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={busyAvatar}
+                  aria-label="Alterar foto de perfil"
+                  className="group relative grid h-[67px] w-[67px] place-items-center overflow-hidden rounded-[22px] bg-gradient-to-br from-emerald-300 to-emerald-500 text-[20px] font-extrabold text-[#042f22] transition-opacity hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 disabled:opacity-70"
+                >
+                  {profile.avatar_url ? (
+                    <img
+                      src={profile.avatar_url}
+                      alt={profile.full_name?.trim() || profile.username}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    initials
+                  )}
+                  {busyAvatar && (
+                    <span className="absolute inset-0 grid place-items-center bg-black/60">
+                      <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={busyAvatar}
+                  aria-label="Selecionar foto de perfil"
+                  className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#09090b] bg-emerald-400 text-[#042f22] shadow-sm transition-transform hover:scale-105 disabled:opacity-60"
+                >
+                  <Camera className="h-3 w-3" />
+                </button>
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleAvatarChange}
+                  className="hidden"
+                />
               </div>
               <div className="min-w-0">
                 <h2 className="truncate text-[20px] font-bold tracking-[-0.03em]">
@@ -80,8 +145,20 @@ function ProfilePage() {
                 <p className="mb-2 truncate text-xs text-zinc-500">
                   @{profile.username} · {user?.email}
                 </p>
-                <div className="inline-flex items-center gap-1.5 rounded-[7px] bg-emerald-500/10 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.06em] text-emerald-400">
-                  ATLETA FITTRACK
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-[7px] bg-emerald-500/10 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.06em] text-emerald-400">
+                    ATLETA FITTRACK
+                  </div>
+                  {profile.avatar_url && (
+                    <button
+                      type="button"
+                      onClick={() => deleteAvatar.mutate()}
+                      disabled={busyAvatar}
+                      className="inline-flex items-center gap-1 rounded-[7px] border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-semibold text-zinc-400 transition-colors hover:border-rose-500/30 hover:text-rose-400 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Remover foto
+                    </button>
+                  )}
                 </div>
               </div>
             </section>
