@@ -1,13 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { addDays, format, startOfWeek, subWeeks } from "date-fns";
+import { ptBR } from "date-fns/locale";
 import {
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  Clock,
   Copy,
+  Dumbbell,
+  Flame,
   Loader2,
   Pencil,
-  Play,
   Plus,
   Share2,
   Trash2,
@@ -25,119 +30,306 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { exercisesQuery, workoutsQuery, type WorkoutWithItems } from "@/lib/queries";
+import {
+  exercisesQuery,
+  profileQuery,
+  workoutLogsQuery,
+  workoutsQuery,
+  type WorkoutWithItems,
+} from "@/lib/queries";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
 import { errorMessage } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/treinos")({
   head: () => pageHead("Treinos", "Suas fichas de treino de musculação."),
   component: WorkoutsPage,
 });
 
+const DAY_LABELS = ["S", "T", "Q", "Q", "S", "S", "D"];
+
 function WorkoutsPage() {
   const { user } = useAuth();
-  const { data = [], isLoading } = useQuery({ ...workoutsQuery(user?.id ?? ""), enabled: !!user });
+  const userId = user?.id ?? "";
+  const { data = [], isLoading } = useQuery({ ...workoutsQuery(userId), enabled: !!user });
+  const { data: profile } = useQuery({ ...profileQuery(userId), enabled: !!user });
+
+  const fourWeeksAgo = useMemo(
+    () => startOfWeek(subWeeks(new Date(), 3), { weekStartsOn: 1 }),
+    [],
+  );
+  const { data: recentLogs = [] } = useQuery({
+    ...workoutLogsQuery(userId, fourWeeksAgo.toISOString()),
+    enabled: !!user,
+  });
+
   const [editing, setEditing] = useState<WorkoutWithItems | "new" | null>(null);
 
+  const todayLabel = useMemo(() => {
+    const raw = format(new Date(), "EEEE, d 'de' MMMM", { locale: ptBR });
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }, []);
+
+  const firstName = useMemo(() => {
+    const full = profile?.full_name?.trim();
+    if (full) return full.split(/\s+/)[0];
+    if (profile?.username) return profile.username;
+    return null;
+  }, [profile]);
+
+  const weeklyStats = useMemo(() => {
+    const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
+    const trainedDays = new Set<number>();
+    let thisWeekCount = 0;
+
+    for (const log of recentLogs) {
+      const d = new Date(log.completed_at);
+      if (d >= weekStart) {
+        thisWeekCount += 1;
+        const jsDay = d.getDay();
+        const mondayIdx = jsDay === 0 ? 6 : jsDay - 1;
+        trainedDays.add(mondayIdx);
+      }
+    }
+
+    let activeWeeks = 0;
+    for (let w = 0; w < 4; w++) {
+      const wStart = addDays(weekStart, -w * 7);
+      const wEnd = addDays(wStart, 7);
+      const hasLog = recentLogs.some((l) => {
+        const d = new Date(l.completed_at);
+        return d >= wStart && d < wEnd;
+      });
+      if (hasLog) activeWeeks += 1;
+      else if (w > 0) break;
+    }
+
+    return { trainedDays, thisWeekCount, activeWeeks };
+  }, [recentLogs]);
+
   return (
-    <>
+    <div className="ft-screen">
       <PageHeader
-        title="Treinos"
-        subtitle="Suas fichas"
+        eyebrow={todayLabel}
+        title={firstName ? `Bom treino, ${firstName}` : "Bom treino"}
         action={
-          <Button
-            size="icon"
-            className="h-11 w-11 rounded-full"
+          <button
+            type="button"
             onClick={() => setEditing("new")}
             aria-label="Nova ficha"
+            className="grid h-12 w-12 place-items-center rounded-[16px] bg-emerald-500 text-[#031a12] shadow-[0_8px_20px_rgba(16,185,129,0.22)] transition-transform active:scale-95"
           >
-            <Plus />
-          </Button>
+            <Plus className="h-5 w-5" strokeWidth={2.4} />
+          </button>
         }
       />
-      <div className="space-y-3 p-4">
-        {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-primary" />}
-        {!isLoading && data.length === 0 && (
-          <div className="mt-10 rounded-2xl border border-dashed border-border p-8 text-center">
-            <p className="font-semibold">Nenhuma ficha ainda</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Crie sua primeira ficha ou importe uma pelo código na aba Perfil.
-            </p>
-            <Button className="mt-4 h-11" onClick={() => setEditing("new")}>
-              <Plus /> Nova ficha
-            </Button>
+
+      <div className="px-[18px] pt-1">
+        {/* Card de Consistência Semanal */}
+        <section className="grid grid-cols-[42px_1fr] items-center gap-3 rounded-[18px] border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.12] to-emerald-500/[0.025] p-3.5">
+          <div className="grid h-[42px] w-[42px] place-items-center rounded-[14px] bg-emerald-500/15 text-emerald-400">
+            <Flame className="h-5 w-5" />
           </div>
-        )}
-        {data.map((w) => (
-          <article key={w.id} className="rounded-2xl border border-border bg-card p-4">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-              <div className="min-w-0">
-                <h2 className="truncate font-display text-lg font-bold">{w.title}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {w.workout_exercises.length} exercícios
-                </p>
-              </div>
-              <div className="flex shrink-0 gap-1">
-                {w.share_code && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-11 w-11"
-                    aria-label="Copiar código de compartilhamento"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(w.share_code ?? "");
-                      toast.success(`Código ${w.share_code} copiado`);
-                    }}
-                  >
-                    <Share2 />
-                  </Button>
-                )}
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-11 w-11"
-                  aria-label="Editar ficha"
-                  onClick={() => setEditing(w)}
+          <div className="min-w-0">
+            <strong className="block text-[13px] font-bold text-foreground">
+              {weeklyStats.activeWeeks > 1
+                ? `${weeklyStats.activeWeeks} semanas consistentes`
+                : weeklyStats.thisWeekCount > 0
+                  ? "Ritmo ativo nesta semana"
+                  : "Comece sua sequência"}
+            </strong>
+            <span className="text-[11px] text-zinc-400">
+              {weeklyStats.thisWeekCount === 0
+                ? "Nenhum treino concluído esta semana"
+                : `Você treinou ${weeklyStats.thisWeekCount}× esta semana`}
+            </span>
+          </div>
+          <div className="col-span-2 flex gap-1.5 pt-0.5">
+            {DAY_LABELS.map((day, idx) => {
+              const done = weeklyStats.trainedDays.has(idx);
+              return (
+                <span
+                  key={idx}
+                  className={cn(
+                    "grid h-[27px] flex-1 place-items-center rounded-[9px] text-[10px] font-bold transition-colors",
+                    done
+                      ? "bg-emerald-400 text-[#052e22] shadow-[0_0_15px_rgba(52,211,153,0.2)]"
+                      : "bg-white/[0.04] text-zinc-600",
+                  )}
                 >
-                  <Pencil />
-                </Button>
-              </div>
+                  {day}
+                </span>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Cabeçalho da Lista de Rotinas */}
+        <div className="mb-3.5 mt-7 flex items-end justify-between px-0.5">
+          <div>
+            <p className="ft-eyebrow mb-1">SUAS ROTINAS</p>
+            <h2 className="text-[19px] font-bold tracking-[-0.035em]">Pronto para hoje?</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditing("new")}
+            className="min-h-10 text-xs font-semibold text-emerald-400 transition-opacity hover:opacity-80"
+          >
+            + Nova ficha
+          </button>
+        </div>
+
+        {/* Lista de Fichas */}
+        <div className="space-y-3.5">
+          {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400" />}
+
+          {!isLoading && data.length === 0 && (
+            <div className="ft-card border-dashed p-8 text-center">
+              <p className="text-base font-bold">Nenhuma ficha ainda</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                Crie sua primeira rotina personalizada ou importe pelo código na aba Perfil.
+              </p>
+              <Button
+                className="ft-cta mt-5 h-12 rounded-[15px] px-6 text-xs"
+                onClick={() => setEditing("new")}
+              >
+                <Plus className="h-4 w-4" /> Criar primeira ficha
+              </Button>
             </div>
-            <ul className="mt-3 space-y-1.5">
-              {w.workout_exercises.slice(0, 4).map((we) => (
-                <li key={we.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-sm">
-                  <span className="truncate">{we.exercises?.name ?? "Exercício"}</span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {we.target_sets ?? 3}×{we.target_reps ?? "8-12"} · {we.rest_seconds ?? 90}s
+          )}
+
+          {data.map((w, idx) => {
+            const muscleTags = [
+              ...new Set(
+                w.workout_exercises
+                  .map((we) => we.exercises?.muscle_group)
+                  .filter((m): m is string => !!m),
+              ),
+            ];
+            const estMinutes = Math.max(
+              15,
+              Math.round(
+                w.workout_exercises.reduce((acc, we) => {
+                  const sets = we.target_sets ?? 3;
+                  const rest = we.rest_seconds ?? 90;
+                  return acc + sets * (40 + rest);
+                }, 0) / 60,
+              ),
+            );
+
+            return (
+              <article key={w.id} className="ft-card ft-card-glow p-[18px]">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold tabular-nums text-emerald-400">
+                    {String(idx + 1).padStart(2, "0")}
                   </span>
-                </li>
-              ))}
-              {w.workout_exercises.length > 4 && (
-                <li className="text-xs text-muted-foreground">
-                  +{w.workout_exercises.length - 4} mais
-                </li>
-              )}
-            </ul>
-            {w.workout_exercises.length === 0 ? (
-              <Button className="mt-4 h-12 w-full font-semibold" disabled>
-                <Play className="fill-current" /> Iniciar Treino
-              </Button>
-            ) : (
-              <Button asChild className="mt-4 h-12 w-full font-semibold">
-                <Link to="/treino/$workoutId" params={{ workoutId: w.id }}>
-                  <Play className="fill-current" /> Iniciar Treino
-                </Link>
-              </Button>
-            )}
-          </article>
-        ))}
+                  <div className="flex items-center gap-1.5">
+                    {w.share_code && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(w.share_code ?? "");
+                          toast.success(`Código ${w.share_code} copiado`);
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-white/[0.08] bg-[#18181b] px-2.5 text-[10px] font-bold tracking-[0.06em] text-zinc-400 transition-colors hover:text-emerald-400"
+                        title="Copiar código de compartilhamento"
+                      >
+                        <Share2 className="h-3 w-3 text-emerald-400" />
+                        {w.share_code}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditing(w)}
+                      aria-label="Editar ficha"
+                      className="grid h-11 w-11 place-items-center rounded-[12px] border border-white/[0.08] bg-[#18181b] text-zinc-400 transition-colors hover:text-foreground"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <h3 className="mb-2.5 text-[21px] font-bold leading-tight tracking-[-0.03em]">
+                  {w.title}
+                </h3>
+
+                {muscleTags.length > 0 && (
+                  <div className="mb-3.5 flex flex-wrap gap-1.5">
+                    {muscleTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-[7px] bg-[#1e1e22] px-2.5 py-1 text-[10px] font-medium text-zinc-400"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {w.workout_exercises.length > 0 && (
+                  <ul className="space-y-1.5 text-xs">
+                    {w.workout_exercises.slice(0, 3).map((we) => (
+                      <li key={we.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-zinc-300">
+                          {we.exercises?.name ?? "Exercício"}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-zinc-500">
+                          {we.target_sets ?? 3}×{we.target_reps ?? "8-12"}
+                        </span>
+                      </li>
+                    ))}
+                    {w.workout_exercises.length > 3 && (
+                      <li className="text-[11px] text-zinc-500">
+                        +{w.workout_exercises.length - 3} exercícios na ficha
+                      </li>
+                    )}
+                  </ul>
+                )}
+
+                <div className="mt-4 flex items-center gap-5 border-t border-white/[0.08] pt-3.5 text-[11px] text-zinc-400">
+                  <span className="flex items-center gap-1.5">
+                    <Dumbbell className="h-3.5 w-3.5 text-zinc-500" />
+                    {w.workout_exercises.length}{" "}
+                    {w.workout_exercises.length === 1 ? "exercício" : "exercícios"}
+                  </span>
+                  {w.workout_exercises.length > 0 && (
+                    <span className="flex items-center gap-1.5 tabular-nums">
+                      <Clock className="h-3.5 w-3.5 text-zinc-500" />~{estMinutes} min
+                    </span>
+                  )}
+                </div>
+
+                {w.workout_exercises.length === 0 ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="mt-4 flex h-[50px] w-full items-center justify-center gap-2 rounded-[15px] bg-zinc-800 text-[13px] font-bold text-zinc-500"
+                  >
+                    Adicione exercícios para iniciar
+                  </button>
+                ) : (
+                  <Link
+                    to="/treino/$workoutId"
+                    params={{ workoutId: w.id }}
+                    className="ft-cta mt-4 flex h-[50px] w-full items-center justify-center gap-2 rounded-[15px] text-[13px] transition-transform active:scale-[0.985]"
+                  >
+                    Iniciar treino <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+                  </Link>
+                )}
+              </article>
+            );
+          })}
+        </div>
       </div>
+
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
           <DialogHeader>
-            <DialogTitle>{editing === "new" ? "Nova ficha" : "Editar ficha"}</DialogTitle>
+            <DialogTitle className="text-lg font-bold tracking-[-0.03em]">
+              {editing === "new" ? "Nova ficha" : "Editar ficha"}
+            </DialogTitle>
           </DialogHeader>
           {editing !== null && (
             <WorkoutForm
@@ -148,7 +340,7 @@ function WorkoutsPage() {
           )}
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }
 
@@ -252,31 +444,38 @@ function WorkoutForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="space-y-1.5">
-        <Label htmlFor="w-name">Nome da ficha</Label>
+        <Label htmlFor="w-name" className="text-xs font-semibold text-zinc-400">
+          Nome da ficha
+        </Label>
         <Input
           id="w-name"
           required
-          placeholder="Ex.: Treino A — Peito e Tríceps"
+          placeholder="Ex.: Upper Body A"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="h-11"
+          className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
         />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="w-desc">Descrição (opcional)</Label>
+        <Label htmlFor="w-desc" className="text-xs font-semibold text-zinc-400">
+          Descrição (opcional)
+        </Label>
         <Input
           id="w-desc"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="h-11"
+          className="h-11 rounded-[13px] border-white/[0.08] bg-[#1b1b1f]"
         />
       </div>
       <div className="space-y-3">
         {rows.map((row, i) => (
-          <div key={i} className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <div
+            key={i}
+            className="space-y-2.5 rounded-[16px] border border-white/[0.08] bg-[#18181b] p-3"
+          >
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
               <Select value={row.exercise_id} onValueChange={(v) => update(i, { exercise_id: v })}>
-                <SelectTrigger className="h-11 min-w-0">
+                <SelectTrigger className="h-11 min-w-0 rounded-[12px] border-white/[0.08] bg-[#121215]">
                   <SelectValue placeholder="Escolha o exercício" />
                 </SelectTrigger>
                 <SelectContent>
@@ -292,36 +491,36 @@ function WorkoutForm({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-11 w-11"
+                  className="h-11 w-9"
                   onClick={() => move(i, -1)}
                   aria-label="Subir"
                 >
-                  <ChevronUp />
+                  <ChevronUp className="h-4 w-4" />
                 </Button>
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-11 w-11"
+                  className="h-11 w-9"
                   onClick={() => move(i, 1)}
                   aria-label="Descer"
                 >
-                  <ChevronDown />
+                  <ChevronDown className="h-4 w-4" />
                 </Button>
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-11 w-11"
+                  className="h-11 w-9 text-rose-400"
                   onClick={() => setRows((r) => r.filter((_, idx) => idx !== i))}
                   aria-label="Remover"
                 >
-                  <Trash2 />
+                  <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <label className="space-y-1 text-xs text-muted-foreground">
+              <label className="space-y-1 text-[11px] font-medium text-zinc-400">
                 Séries
                 <Input
                   type="number"
@@ -331,20 +530,20 @@ function WorkoutForm({
                   onChange={(e) =>
                     update(i, { target_sets: Math.max(1, Number(e.target.value) || 1) })
                   }
-                  className="h-11 text-foreground"
+                  className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
                 />
               </label>
-              <label className="space-y-1 text-xs text-muted-foreground">
+              <label className="space-y-1 text-[11px] font-medium text-zinc-400">
                 Reps
                 <Input
                   inputMode="text"
                   placeholder="8-12"
                   value={row.target_reps}
                   onChange={(e) => update(i, { target_reps: e.target.value })}
-                  className="h-11 text-foreground"
+                  className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
                 />
               </label>
-              <label className="space-y-1 text-xs text-muted-foreground">
+              <label className="space-y-1 text-[11px] font-medium text-zinc-400">
                 Descanso (s)
                 <Input
                   type="number"
@@ -354,32 +553,33 @@ function WorkoutForm({
                   onChange={(e) =>
                     update(i, { rest_seconds: Math.max(0, Number(e.target.value) || 0) })
                   }
-                  className="h-11 text-foreground"
+                  className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
                 />
               </label>
             </div>
           </div>
         ))}
-        <Button
+        <button
           type="button"
-          variant="secondary"
-          className="h-11 w-full"
           onClick={() =>
             setRows((r) => [
               ...r,
               { exercise_id: "", target_sets: 3, target_reps: "8-12", rest_seconds: 90 },
             ])
           }
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400"
         >
-          <Plus /> Adicionar exercício
-        </Button>
+          <Plus className="h-4 w-4" /> Adicionar exercício
+        </button>
         {exercises.length === 0 && (
-          <p className="text-xs text-muted-foreground">
-            Cadastre exercícios na aba Exercícios primeiro.
-          </p>
+          <p className="text-xs text-zinc-500">Cadastre exercícios na aba Exercícios primeiro.</p>
         )}
       </div>
-      <Button type="submit" className="h-12 w-full" disabled={save.isPending}>
+      <Button
+        type="submit"
+        className="ft-cta h-12 w-full rounded-[15px] text-sm hover:bg-emerald-400"
+        disabled={save.isPending}
+      >
         {save.isPending && <Loader2 className="animate-spin" />} Salvar ficha
       </Button>
       {workout && (
@@ -387,20 +587,20 @@ function WorkoutForm({
           <Button
             type="button"
             variant="secondary"
-            className="h-11"
+            className="h-11 rounded-[13px] bg-[#18181b]"
             onClick={() => duplicate.mutate()}
             disabled={duplicate.isPending || !workout.share_code}
           >
-            <Copy /> Duplicar
+            <Copy className="h-4 w-4" /> Duplicar
           </Button>
           <Button
             type="button"
             variant="ghost"
-            className="h-11 text-destructive"
+            className="h-11 rounded-[13px] text-rose-400 hover:bg-rose-500/10"
             onClick={confirmDelete}
             disabled={remove.isPending}
           >
-            <Trash2 /> Excluir
+            <Trash2 className="h-4 w-4" /> Excluir
           </Button>
         </div>
       )}

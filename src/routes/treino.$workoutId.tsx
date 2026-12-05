@@ -5,16 +5,13 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  History,
+  Clock,
   Loader2,
   Plus,
-  SkipForward,
-  Timer,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ExerciseMedia } from "@/components/app/media";
-import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pageHead } from "@/lib/head";
@@ -39,6 +36,8 @@ interface Backup {
   index: number;
   /** séries concluídas por workout_exercises.id */
   done: Record<string, DoneSet[]>;
+  /** séries extras adicionadas pelo usuário por workout_exercises.id */
+  extraSets?: Record<string, number>;
   restEndsAt: number | null;
 }
 const storageKey = (id: string) => `fittrack:active:${id}`;
@@ -64,8 +63,8 @@ function ActiveWorkoutGate() {
   const { user, loading } = useAuth();
   if (loading)
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Loader2 className="animate-spin text-primary" />
+      <div className="flex min-h-svh items-center justify-center bg-background">
+        <Loader2 className="animate-spin text-emerald-400" />
       </div>
     );
   if (!user) return <Navigate to="/login" />;
@@ -104,7 +103,13 @@ function ActiveWorkout() {
   // Restaura a sessão do localStorage ou começa uma nova (nada vai ao banco até finalizar).
   useEffect(() => {
     setState(
-      readBackup(workoutId) ?? { startedAt: Date.now(), index: 0, done: {}, restEndsAt: null },
+      readBackup(workoutId) ?? {
+        startedAt: Date.now(),
+        index: 0,
+        done: {},
+        extraSets: {},
+        restEndsAt: null,
+      },
     );
   }, [workoutId]);
 
@@ -160,7 +165,9 @@ function ActiveWorkout() {
   const ex: Exercise | null | undefined = current?.exercises;
   const doneSets = current ? (state?.done[current.id] ?? []) : [];
   const lastSets: SetLog[] = current ? (data?.last[current.exercise_id] ?? []) : [];
-  const targetSets = current?.target_sets ?? 3;
+  const baseSets = current?.target_sets ?? 3;
+  const extraCount = current ? (state?.extraSets?.[current.id] ?? 0) : 0;
+  const targetSets = Math.max(baseSets + extraCount, doneSets.length);
   const restSeconds = current?.rest_seconds ?? 90;
 
   // Pré-preenche carga/reps com a série anterior ou com o histórico da última sessão.
@@ -187,6 +194,25 @@ function ActiveWorkout() {
     });
   }, [current, state, weight, reps, doneSets, restSeconds]);
 
+  function addExtraSet() {
+    if (!current || !state) return;
+    setState({
+      ...state,
+      extraSets: {
+        ...(state.extraSets ?? {}),
+        [current.id]: (state.extraSets?.[current.id] ?? 0) + 1,
+      },
+    });
+  }
+
+  function undoLastSet() {
+    if (!current || !state || doneSets.length === 0) return;
+    setState({
+      ...state,
+      done: { ...state.done, [current.id]: doneSets.slice(0, -1) },
+    });
+  }
+
   async function finish() {
     if (!state || finishing) return;
     const sets = items.flatMap((it) =>
@@ -212,7 +238,6 @@ function ActiveWorkout() {
     });
     setFinishing(false);
     if (e) {
-      // mantém o backup local para tentar de novo
       toast.error("Não foi possível salvar o treino: " + e.message);
       return;
     }
@@ -231,8 +256,8 @@ function ActiveWorkout() {
 
   if (isLoading || !state)
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Loader2 className="animate-spin text-primary" />
+      <div className="flex min-h-svh items-center justify-center bg-background">
+        <Loader2 className="animate-spin text-emerald-400" />
       </div>
     );
   if (error || !current)
@@ -240,248 +265,332 @@ function ActiveWorkout() {
       <div className="p-6 text-center text-muted-foreground">Ficha não encontrada ou vazia.</div>
     );
 
-  const totalSets = items.reduce((a, i) => a + (i.target_sets ?? 3), 0);
+  const totalSets = items.reduce(
+    (a, i) => a + (i.target_sets ?? 3) + (state.extraSets?.[i.id] ?? 0),
+    0,
+  );
   const doneTotal = Object.values(state.done).reduce((a, s) => a + s.length, 0);
+  const progressPct = totalSets ? Math.min(100, Math.round((doneTotal / totalSets) * 100)) : 0;
   const setIndex = state.index;
+  const nextItem = items[setIndex + 1];
   const go = (d: number) =>
     setState({ ...state, index: Math.min(items.length - 1, Math.max(0, setIndex + d)) });
 
+  const bumpWeight = (d: number) =>
+    setWeight(
+      String(Math.max(0, Math.round(((Number(weight.replace(",", ".")) || 0) + d) * 10) / 10)),
+    );
+  const bumpReps = (d: number) =>
+    setReps(String(Math.max(0, Math.round((Number(reps) || 0) + d))));
+
   return (
-    <main className="mx-auto min-h-screen max-w-lg pb-44">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/90 px-4 py-3 backdrop-blur-md">
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-11 w-11"
-            onClick={cancel}
-            aria-label="Descartar"
-          >
-            <X />
-          </Button>
-          <div className="min-w-0 text-center">
-            <p className="truncate text-xs text-muted-foreground">{data?.title}</p>
-            <p className="font-display text-3xl font-bold tabular-nums text-primary">
-              {formatClock((now - state.startedAt) / 1000)}
-            </p>
-          </div>
-          <Button className="h-11 px-4" onClick={finish} disabled={finishing}>
-            {finishing && <Loader2 className="animate-spin" />} Finalizar
-          </Button>
+    <main className="relative mx-auto min-h-svh w-full max-w-[430px] overflow-x-hidden bg-background pb-32 min-[500px]:shadow-[0_0_80px_rgba(0,0,0,0.85)]">
+      {/* Cabeçalho Sticky da Sessão */}
+      <header className="sticky top-0 z-20 grid h-[78px] grid-cols-[48px_1fr_auto] items-center gap-2 border-b border-white/[0.08] bg-[#09090b]/90 px-4 backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={cancel}
+          aria-label="Descartar treino"
+          className="grid h-12 w-12 place-items-center rounded-[16px] border border-white/[0.08] bg-transparent text-zinc-300 transition-colors hover:bg-white/[0.04]"
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <div className="min-w-0 text-center">
+          <span className="block truncate text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-500">
+            {data?.title}
+          </span>
+          <strong className="text-[20px] font-bold tracking-[0.03em] text-foreground tabular-nums">
+            {formatClock((now - state.startedAt) / 1000)}
+          </strong>
         </div>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-gradient-primary transition-all"
-            style={{ width: `${totalSets ? Math.min(100, (doneTotal / totalSets) * 100) : 0}%` }}
-          />
-        </div>
+        <button
+          type="button"
+          onClick={finish}
+          disabled={finishing}
+          className="inline-flex h-[43px] items-center justify-center gap-1.5 rounded-[13px] border border-rose-500/25 bg-rose-500/[0.09] px-3.5 text-xs font-bold text-rose-400 transition-colors hover:bg-rose-500/15"
+        >
+          {finishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          Finalizar
+        </button>
       </header>
 
-      <section className="p-4">
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <ExerciseMedia
-            url={ex?.media_url ?? null}
-            type={ex?.media_type ?? null}
-            className="aspect-video w-full"
+      <div className="px-4 pb-8 pt-5">
+        {/* Progresso do Exercício */}
+        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.1em] text-zinc-500">
+          <span>
+            EXERCÍCIO {setIndex + 1} DE {items.length}
+          </span>
+          <strong className="tabular-nums text-emerald-400">{progressPct}%</strong>
+        </div>
+        <div className="mb-4 mt-2 h-[3px] overflow-hidden rounded-full bg-[#202024]">
+          <div
+            className="h-full bg-emerald-500 transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
           />
-          <div className="p-4">
-            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-11 w-11"
-                disabled={setIndex === 0}
-                onClick={() => go(-1)}
-                aria-label="Anterior"
-              >
-                <ChevronLeft />
-              </Button>
-              <div className="min-w-0 text-center">
-                <p className="text-xs text-muted-foreground">
-                  Exercício {setIndex + 1} de {items.length} · {ex?.muscle_group}
+        </div>
+
+        {/* Card Principal do Exercício */}
+        <article className="overflow-hidden rounded-[22px] border border-white/[0.08] bg-[#121215]">
+          <div className="relative aspect-video w-full overflow-hidden bg-[#111]">
+            <ExerciseMedia
+              url={ex?.media_url ?? null}
+              type={ex?.media_type ?? null}
+              className="h-full w-full"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/65" />
+            <span className="absolute bottom-2.5 left-3.5 z-10 text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-200">
+              DEMONSTRAÇÃO · {restSeconds}S DESCANSO
+            </span>
+          </div>
+
+          <div className="p-4 pt-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="ft-eyebrow mb-1.5 text-emerald-400">
+                  {ex?.muscle_group ?? "EXERCÍCIO"} · META {current.target_reps ?? "8-12"} REPS
                 </p>
-                <h1 className="truncate font-display text-xl font-bold">{ex?.name}</h1>
-                <p className="text-sm text-muted-foreground">
-                  {targetSets} séries × {current.target_reps ?? "8-12"} reps · {restSeconds}s
-                  descanso
-                </p>
+                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.03em]">
+                  {ex?.name}
+                </h1>
               </div>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-11 w-11"
-                disabled={setIndex === items.length - 1}
-                onClick={() => go(1)}
-                aria-label="Próximo"
-              >
-                <ChevronRight />
-              </Button>
+              {setIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={() => go(-1)}
+                  aria-label="Exercício anterior"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] border border-white/[0.08] bg-[#18181b] text-zinc-400 hover:text-foreground"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
             </div>
+
             {ex?.notes && (
-              <p className="mt-3 rounded-lg bg-muted/50 p-2 text-sm text-muted-foreground">
+              <p className="mt-2.5 rounded-[11px] bg-[#1a1a1e] px-3 py-2 text-xs leading-relaxed text-zinc-400">
                 {ex.notes}
               </p>
             )}
-          </div>
-        </div>
 
-        <div className="mt-4 rounded-2xl border border-border bg-card p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold">
-            <History className="h-4 w-4 text-primary" /> Última vez
-          </p>
-          {lastSets.length === 0 ? (
-            <p className="mt-1 text-sm text-muted-foreground">Sem histórico para este exercício.</p>
-          ) : (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {lastSets.map((s) => (
-                <span key={s.id} className="rounded-lg bg-muted px-2.5 py-1 text-sm tabular-nums">
-                  {s.weight_kg}kg × {s.reps}
-                </span>
-              ))}
+            {/* Pill Última Vez */}
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-[10px] bg-[#1d1d21] px-2.5 py-2 text-[11px] text-zinc-400">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>Última vez:</span>
+              {lastSets.length === 0 ? (
+                <strong className="font-semibold text-zinc-300">Primeiro registro</strong>
+              ) : (
+                <strong className="font-bold tabular-nums text-zinc-200">
+                  {lastSets.map((s) => `${s.weight_kg}kg × ${s.reps}`).join(" · ")}
+                </strong>
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="mt-4 space-y-2">
-          {Array.from({ length: targetSets }).map((_, i) => {
-            const d = doneSets[i];
-            const active = i === doneSets.length;
-            return (
-              <div
-                key={i}
-                className={cn(
-                  "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl border p-3",
-                  d
-                    ? "border-primary/40 bg-primary/10"
-                    : active
-                      ? "border-primary bg-card"
-                      : "border-border bg-card/50 opacity-60",
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold",
-                    d ? "bg-primary text-primary-foreground" : "bg-muted",
-                  )}
-                >
-                  {d ? <Check className="h-4 w-4" /> : i + 1}
-                </span>
-                <span className="text-sm tabular-nums">
-                  {d ? `${d.weight} kg × ${d.reps} reps` : active ? "Série atual" : "Pendente"}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-
-        {doneSets.length < targetSets ? (
-          <div className="mt-4 rounded-2xl border border-border bg-card p-4">
-            <div className="grid grid-cols-2 gap-3">
-              <BigInput label="Carga (kg)" value={weight} onChange={setWeight} step={2.5} decimal />
-              <BigInput label="Reps" value={reps} onChange={setReps} step={1} />
+            {/* Cabeçalho da Tabela de Séries */}
+            <div className="mt-5 grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2 px-1 pb-2 text-center text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-600">
+              <span>SÉRIE</span>
+              <span>KG</span>
+              <span>REPS</span>
+              <span>FEITO</span>
             </div>
-            <Button
-              className="mt-4 h-14 w-full text-lg font-bold shadow-glow"
-              onClick={completeSet}
+
+            {/* Linhas de Séries */}
+            <div className="space-y-2">
+              {Array.from({ length: targetSets }).map((_, i) => {
+                const done = doneSets[i];
+                const isCurrent = i === doneSets.length;
+                const isLastDone = i === doneSets.length - 1;
+
+                if (done) {
+                  return (
+                    <div
+                      key={i}
+                      className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2"
+                    >
+                      <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
+                        {i + 1}
+                      </span>
+                      <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
+                        {done.weight}
+                      </div>
+                      <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
+                        {done.reps}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={isLastDone ? undoLastSet : undefined}
+                        title={isLastDone ? "Toque para desfazer última série" : "Série concluída"}
+                        className="grid h-[46px] w-[46px] place-items-center rounded-[13px] bg-emerald-400 text-[#052e22] transition-transform active:scale-95"
+                      >
+                        <Check className="h-5 w-5" strokeWidth={2.6} />
+                      </button>
+                    </div>
+                  );
+                }
+
+                if (isCurrent) {
+                  return (
+                    <div key={i} className="space-y-2">
+                      <div className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
+                        <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
+                          {i + 1}
+                        </span>
+                        <input
+                          aria-label={`Carga da série ${i + 1} em kg`}
+                          inputMode="decimal"
+                          placeholder="0"
+                          value={weight}
+                          onChange={(e) => setWeight(e.target.value)}
+                          className="h-[49px] w-full rounded-[13px] border border-emerald-500/50 bg-[#1b1b1f] text-center text-[17px] font-bold tabular-nums text-foreground outline-hidden focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
+                        />
+                        <input
+                          aria-label={`Repetições da série ${i + 1}`}
+                          inputMode="numeric"
+                          placeholder="10"
+                          value={reps}
+                          onChange={(e) => setReps(e.target.value)}
+                          className="h-[49px] w-full rounded-[13px] border border-emerald-500/50 bg-[#1b1b1f] text-center text-[17px] font-bold tabular-nums text-foreground outline-hidden focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
+                        />
+                        <button
+                          type="button"
+                          onClick={completeSet}
+                          aria-label={`Concluir série ${i + 1}`}
+                          className="grid h-[46px] w-[46px] place-items-center rounded-[13px] border border-emerald-400/40 bg-emerald-500/15 text-emerald-400 transition-colors hover:bg-emerald-500 hover:text-[#052e22] active:scale-95"
+                        >
+                          <Check className="h-5 w-5" strokeWidth={2.5} />
+                        </button>
+                      </div>
+                      {/* Ajuste fino rápido com uma mão */}
+                      <div className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
+                        <span />
+                        <div className="grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => bumpWeight(-2.5)}
+                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-zinc-400 active:bg-zinc-800"
+                          >
+                            −2.5
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => bumpWeight(2.5)}
+                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-emerald-400 active:bg-zinc-800"
+                          >
+                            +2.5
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => bumpReps(-1)}
+                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-zinc-400 active:bg-zinc-800"
+                          >
+                            −1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => bumpReps(1)}
+                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-emerald-400 active:bg-zinc-800"
+                          >
+                            +1
+                          </button>
+                        </div>
+                        <span />
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={i}
+                    className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2 opacity-45"
+                  >
+                    <span className="text-center text-xs font-bold tabular-nums text-zinc-500">
+                      {i + 1}
+                    </span>
+                    <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#18181b] text-sm font-semibold tabular-nums text-zinc-500">
+                      —
+                    </div>
+                    <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#18181b] text-sm font-semibold tabular-nums text-zinc-500">
+                      {current.target_reps ?? "10"}
+                    </div>
+                    <div className="grid h-[46px] w-[46px] place-items-center rounded-[13px] border border-white/[0.06] bg-[#202024] text-zinc-600">
+                      <Check className="h-4 w-4" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={addExtraSet}
+              className="mt-3 flex h-[48px] w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400"
             >
-              <Check /> Concluir série {doneSets.length + 1}
-            </Button>
+              <Plus className="h-4 w-4" /> Adicionar série
+            </button>
           </div>
-        ) : setIndex < items.length - 1 ? (
-          <Button className="mt-4 h-14 w-full text-lg font-bold" onClick={() => go(1)}>
-            Próximo exercício <ChevronRight />
-          </Button>
+        </article>
+
+        {/* Botão Próximo Exercício ou Finalizar */}
+        {nextItem ? (
+          <button
+            type="button"
+            onClick={() => go(1)}
+            className="mt-3 flex h-[52px] w-full items-center justify-between rounded-[16px] border border-white/[0.08] bg-[#121215] px-4 text-xs font-semibold text-zinc-200 transition-colors hover:border-emerald-500/30"
+          >
+            <span className="truncate">
+              Próximo:{" "}
+              <strong className="font-bold text-foreground">
+                {nextItem.exercises?.name ?? `Exercício ${setIndex + 2}`}
+              </strong>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-emerald-400" />
+          </button>
         ) : (
-          <Button
-            className="mt-4 h-14 w-full text-lg font-bold"
+          <button
+            type="button"
             onClick={finish}
             disabled={finishing}
+            className="ft-cta mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[16px] text-sm transition-transform active:scale-[0.985]"
           >
-            {finishing ? <Loader2 className="animate-spin" /> : <Check />} Finalizar treino
-          </Button>
+            {finishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            Finalizar treino
+          </button>
         )}
-      </section>
+      </div>
 
+      {/* Pill Flutuante do Cronômetro de Descanso */}
       {state.restEndsAt && restLeft > 0 && (
-        <div className="fixed inset-x-4 bottom-6 z-40 mx-auto max-w-md rounded-3xl border border-primary/40 bg-card/95 p-4 shadow-glow backdrop-blur-md">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-primary">
-                <Timer className="h-3.5 w-3.5" /> Descanso
-              </p>
-              <p className="font-display text-5xl font-bold tabular-nums">
-                {formatClock(restLeft)}
-              </p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                variant="secondary"
-                className="h-12"
-                onClick={() =>
-                  setState({
-                    ...state,
-                    restEndsAt: extendRest(state.restEndsAt ?? Date.now(), Date.now(), 15),
-                  })
-                }
-              >
-                <Plus /> 15s
-              </Button>
-              <Button className="h-12" onClick={() => setState({ ...state, restEndsAt: null })}>
-                <SkipForward /> Pular
-              </Button>
-            </div>
+        <div className="fixed bottom-4 left-1/2 z-50 flex h-[77px] w-[min(calc(100%-30px),400px)] -translate-x-1/2 items-center gap-2 rounded-[22px] border border-emerald-400/25 bg-[#18181b]/95 p-2.5 pl-4 shadow-[0_10px_35px_rgba(0,0,0,0.55),0_0_25px_rgba(16,185,129,0.08)] backdrop-blur-xl">
+          <div className="mr-auto">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-400">
+              DESCANSO
+            </span>
+            <strong className="text-[24px] font-bold leading-tight tabular-nums text-foreground">
+              {formatClock(restLeft)}
+            </strong>
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              setState({
+                ...state,
+                restEndsAt: extendRest(state.restEndsAt ?? Date.now(), Date.now(), 15),
+              })
+            }
+            className="h-[47px] min-w-[58px] rounded-[14px] bg-emerald-500/15 px-3 text-xs font-bold text-emerald-400 transition-colors hover:bg-emerald-500/25"
+          >
+            +15s
+          </button>
+          <button
+            type="button"
+            onClick={() => setState({ ...state, restEndsAt: null })}
+            className="h-[47px] min-w-[58px] rounded-[14px] bg-zinc-800 px-3 text-xs font-bold text-zinc-200 transition-colors hover:bg-zinc-700"
+          >
+            Pular
+          </button>
         </div>
       )}
     </main>
-  );
-}
-
-function BigInput({
-  label,
-  value,
-  onChange,
-  step,
-  decimal,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  step: number;
-  decimal?: boolean;
-}) {
-  const bump = (d: number) =>
-    onChange(
-      String(Math.max(0, Math.round(((Number(value.replace(",", ".")) || 0) + d) * 10) / 10)),
-    );
-  return (
-    <div>
-      <p className="mb-1 text-center text-xs font-medium text-muted-foreground">{label}</p>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded-xl bg-muted p-1">
-        <button
-          type="button"
-          className="h-12 w-11 rounded-lg text-xl font-bold text-muted-foreground"
-          onClick={() => bump(-step)}
-          aria-label={`Diminuir ${label}`}
-        >
-          −
-        </button>
-        <input
-          aria-label={label}
-          inputMode={decimal ? "decimal" : "numeric"}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-12 w-full min-w-0 bg-transparent text-center font-display text-3xl font-bold tabular-nums outline-hidden"
-        />
-        <button
-          type="button"
-          className="h-12 w-11 rounded-lg text-xl font-bold text-primary"
-          onClick={() => bump(step)}
-          aria-label={`Aumentar ${label}`}
-        >
-          +
-        </button>
-      </div>
-    </div>
   );
 }
