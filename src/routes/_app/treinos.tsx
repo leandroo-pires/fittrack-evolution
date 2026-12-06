@@ -42,6 +42,8 @@ import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { DEFAULT_CARDIO_SECONDS, formatDurationLabel } from "@/lib/cardio-timer";
+import { isCardioGroup } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/treinos")({
   head: () => pageHead("Treinos", "Suas fichas de treino de musculação."),
@@ -211,6 +213,8 @@ function WorkoutsPage() {
               15,
               Math.round(
                 w.workout_exercises.reduce((acc, we) => {
+                  if (isCardioGroup(we.exercises?.muscle_group))
+                    return acc + (we.target_duration_seconds ?? DEFAULT_CARDIO_SECONDS);
                   const sets = we.target_sets ?? 3;
                   const rest = we.rest_seconds ?? 90;
                   return acc + sets * (40 + rest);
@@ -348,6 +352,8 @@ interface Row {
   target_sets: number;
   target_reps: string;
   rest_seconds: number;
+  /** minutos — só usado quando o exercício é Cardio */
+  duration_min: number;
 }
 
 function WorkoutForm({
@@ -367,6 +373,10 @@ function WorkoutForm({
       target_sets: we.target_sets ?? 3,
       target_reps: we.target_reps ?? "8-12",
       rest_seconds: we.rest_seconds ?? 90,
+      duration_min: Math.max(
+        1,
+        Math.round((we.target_duration_seconds ?? DEFAULT_CARDIO_SECONDS) / 60),
+      ),
     })) ?? [],
   );
 
@@ -387,7 +397,19 @@ function WorkoutForm({
 
   const save = useMutation({
     mutationFn: async () => {
-      const items = rows.filter((r) => r.exercise_id);
+      const items = rows
+        .filter((r) => r.exercise_id)
+        .map(({ duration_min, ...r }) =>
+          isCardioGroup(exercises.find((e) => e.id === r.exercise_id)?.muscle_group)
+            ? {
+                ...r,
+                target_sets: 1,
+                target_reps: "",
+                rest_seconds: 0,
+                target_duration_seconds: Math.round(duration_min * 60),
+              }
+            : { ...r, target_duration_seconds: null },
+        );
       const { error } = await supabase.rpc("save_workout", {
         p_id: workout?.id ?? null,
         p_title: title.trim(),
@@ -518,44 +540,67 @@ function WorkoutForm({
                 </Button>
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="space-y-1 text-[11px] font-medium text-zinc-400">
-                Séries
+            {isCardioGroup(exercises.find((e) => e.id === row.exercise_id)?.muscle_group) ? (
+              <label className="block space-y-1 text-[11px] font-medium text-zinc-400">
+                Duração (minutos)
                 <Input
                   type="number"
                   inputMode="numeric"
                   min={1}
-                  value={row.target_sets}
+                  max={240}
+                  value={row.duration_min}
                   onChange={(e) =>
-                    update(i, { target_sets: Math.max(1, Number(e.target.value) || 1) })
+                    update(i, {
+                      duration_min: Math.min(240, Math.max(1, Number(e.target.value) || 1)),
+                    })
                   }
                   className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
                 />
+                <span className="block text-[10px] text-zinc-500">
+                  Cardio por tempo: cronômetro regressivo no treino (
+                  {formatDurationLabel(row.duration_min * 60)}).
+                </span>
               </label>
-              <label className="space-y-1 text-[11px] font-medium text-zinc-400">
-                Reps
-                <Input
-                  inputMode="text"
-                  placeholder="8-12"
-                  value={row.target_reps}
-                  onChange={(e) => update(i, { target_reps: e.target.value })}
-                  className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
-                />
-              </label>
-              <label className="space-y-1 text-[11px] font-medium text-zinc-400">
-                Descanso (s)
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={row.rest_seconds}
-                  onChange={(e) =>
-                    update(i, { rest_seconds: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
-                />
-              </label>
-            </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                <label className="space-y-1 text-[11px] font-medium text-zinc-400">
+                  Séries
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    value={row.target_sets}
+                    onChange={(e) =>
+                      update(i, { target_sets: Math.max(1, Number(e.target.value) || 1) })
+                    }
+                    className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] font-medium text-zinc-400">
+                  Reps
+                  <Input
+                    inputMode="text"
+                    placeholder="8-12"
+                    value={row.target_reps}
+                    onChange={(e) => update(i, { target_reps: e.target.value })}
+                    className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] font-medium text-zinc-400">
+                  Descanso (s)
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={row.rest_seconds}
+                    onChange={(e) =>
+                      update(i, { rest_seconds: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="h-11 rounded-[11px] border-white/[0.08] bg-[#121215] text-center tabular-nums text-foreground"
+                  />
+                </label>
+              </div>
+            )}
           </div>
         ))}
         <button
@@ -563,7 +608,13 @@ function WorkoutForm({
           onClick={() =>
             setRows((r) => [
               ...r,
-              { exercise_id: "", target_sets: 3, target_reps: "8-12", rest_seconds: 90 },
+              {
+                exercise_id: "",
+                target_sets: 3,
+                target_reps: "8-12",
+                rest_seconds: 90,
+                duration_min: 20,
+              },
             ])
           }
           className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400"

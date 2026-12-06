@@ -32,6 +32,8 @@ export interface WorkoutExercise {
   target_sets: number | null;
   target_reps: string | null;
   rest_seconds: number | null;
+  /** Só para cardio: duração-alvo em segundos (null = usa o padrão). */
+  target_duration_seconds: number | null;
   exercises?: Exercise | null;
 }
 export interface WorkoutLog {
@@ -49,6 +51,8 @@ export interface SetLog {
   set_number: number;
   weight_kg: number;
   reps: number;
+  /** Só para cardio: tempo realizado em segundos. */
+  duration_seconds: number | null;
 }
 export interface BodyMetric {
   id: string;
@@ -66,5 +70,37 @@ export interface BodyMetric {
   notes: string | null;
 }
 
-export const MUSCLE_GROUPS = ["Peito", "Costas", "Pernas", "Ombros", "Braços", "Core", "Cardio"];
+export const CARDIO_GROUP = "Cardio";
+export const MUSCLE_GROUPS = [
+  "Peito",
+  "Costas",
+  "Ombros",
+  "Bíceps",
+  "Tríceps",
+  "Antebraço",
+  "Trapézio",
+  "Abdômen",
+  "Lombar",
+  "Quadríceps",
+  "Posterior de coxa",
+  "Glúteos",
+  "Panturrilha",
+  "Corpo inteiro",
+  "Mobilidade",
+  CARDIO_GROUP,
+];
+
+/** Exercícios do grupo Cardio são feitos por tempo, sem séries/carga/reps. */
+export const isCardioGroup = (group: string | null | undefined) => group === CARDIO_GROUP;
+
+/**
+ * Grupos disponíveis: a lista padrão + grupos antigos já usados (ex.: "Braços", "Pernas", "Core")
+ * para que exercícios cadastrados antes continuem classificáveis e filtráveis.
+ */
+export function muscleGroupOptions(used: Iterable<string | null | undefined> = []): string[] {
+  const extra = [...new Set([...used].filter((g): g is string => !!g))].filter(
+    (g) => !MUSCLE_GROUPS.includes(g),
+  );
+  return [...MUSCLE_GROUPS, ...extra.sort((a, b) => a.localeCompare(b, "pt-BR"))];
+}
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;

@@ -19,7 +19,14 @@ import {
 } from "@/components/ui/select";
 import { exercisesQuery, fileExt, uploadFile } from "@/lib/queries";
 import { EXERCISE_BUCKET, supabase } from "@/lib/supabase";
-import { MAX_UPLOAD_BYTES, MUSCLE_GROUPS, type Exercise, type MediaType } from "@/lib/types";
+import {
+  MAX_UPLOAD_BYTES,
+  MUSCLE_GROUPS,
+  isCardioGroup,
+  muscleGroupOptions,
+  type Exercise,
+  type MediaType,
+} from "@/lib/types";
 import { useAuth } from "@/lib/auth";
 import { pageHead } from "@/lib/head";
 import { errorMessage } from "@/lib/errors";
@@ -35,6 +42,12 @@ function ExercisesPage() {
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState<string | null>(null);
   const [editing, setEditing] = useState<Exercise | "new" | null>(null);
+
+  // Só mostra filtros de grupos que têm exercícios (a lista de grupos agora é grande).
+  const groups = useMemo(() => {
+    const used = new Set(data.map((e) => e.muscle_group));
+    return muscleGroupOptions(used).filter((g) => used.has(g));
+  }, [data]);
 
   const filtered = useMemo(
     () =>
@@ -77,7 +90,7 @@ function ExercisesPage() {
 
         {/* Filtros por Grupo Muscular */}
         <div className="-mx-[18px] mt-3.5 flex gap-2 overflow-x-auto px-[18px] pb-1.5 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {[null, ...MUSCLE_GROUPS].map((g) => (
+          {[null, ...groups].map((g) => (
             <button
               key={g ?? "all"}
               type="button"
@@ -306,13 +319,19 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {MUSCLE_GROUPS.map((g) => (
+            {muscleGroupOptions([exercise?.muscle_group]).map((g) => (
               <SelectItem key={g} value={g}>
                 {g}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        {isCardioGroup(muscle) && (
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            Cardio é feito por tempo: você define os minutos na ficha, sem séries, carga ou
+            repetições.
+          </p>
+        )}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="ex-notes" className="text-xs font-semibold text-zinc-400">

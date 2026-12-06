@@ -1,7 +1,17 @@
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Clock, Loader2, Plus, X } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Loader2,
+  Pause,
+  Play,
+  Plus,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ExerciseMedia } from "@/components/app/media";
 import { useAuth } from "@/lib/auth";
@@ -10,7 +20,20 @@ import { pageHead } from "@/lib/head";
 import { playBeep, primeAudio } from "@/lib/alert";
 import { lastSetsByExercise, sortItems } from "@/lib/queries";
 import { extendRest, formatClock, remainingSeconds } from "@/lib/rest-timer";
-import type { Exercise, SetLog, WorkoutExercise } from "@/lib/types";
+import {
+  DEFAULT_CARDIO_SECONDS,
+  addCardioTime,
+  cardioElapsedSeconds,
+  cardioRemainingSeconds,
+  formatDurationLabel,
+  isCardioRunning,
+  isCardioStarted,
+  newCardioTimer,
+  pauseCardio,
+  startCardio,
+  type CardioTimer,
+} from "@/lib/cardio-timer";
+import { isCardioGroup, type Exercise, type SetLog, type WorkoutExercise } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/treino/$workoutId")({
@@ -22,6 +45,8 @@ export const Route = createFileRoute("/treino/$workoutId")({
 interface DoneSet {
   weight: number;
   reps: number;
+  /** só cardio: tempo realizado em segundos */
+  duration?: number;
 }
 interface Backup {
   startedAt: number;
@@ -30,6 +55,8 @@ interface Backup {
   done: Record<string, DoneSet[]>;
   /** séries extras adicionadas pelo usuário por workout_exercises.id */
   extraSets?: Record<string, number>;
+  /** cronômetros de cardio por workout_exercises.id */
+  cardio?: Record<string, CardioTimer>;
   restEndsAt: number | null;
 }
 const storageKey = (id: string) => `fittrack:active:${id}`;
@@ -161,6 +188,14 @@ function ActiveWorkout() {
   const extraCount = current ? (state?.extraSets?.[current.id] ?? 0) : 0;
   const targetSets = Math.max(baseSets + extraCount, doneSets.length);
   const restSeconds = current?.rest_seconds ?? 90;
+  const isCardio = isCardioGroup(ex?.muscle_group);
+  const cardioTotal = current?.target_duration_seconds ?? DEFAULT_CARDIO_SECONDS;
+  const cardioTimer: CardioTimer =
+    (current && state?.cardio?.[current.id]) || newCardioTimer(cardioTotal);
+  const cardioLeft = cardioRemainingSeconds(cardioTimer, now);
+  const cardioRunning = isCardioRunning(cardioTimer);
+  const cardioDone = isCardio ? doneSets[0] : undefined;
+  const cardioFinished = useRef<string | null>(null);
 
   // Pré-preenche carga/reps com a série anterior ou com o histórico da última sessão.
   useEffect(() => {
@@ -173,6 +208,44 @@ function ActiveWorkout() {
     setReps(String(r));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, doneSets.length]);
+
+  const setCardioTimer = useCallback(
+    (id: string, t: CardioTimer | null) =>
+      setState((s) => {
+        if (!s) return s;
+        const cardio = { ...(s.cardio ?? {}) };
+        if (t) cardio[id] = t;
+        else delete cardio[id];
+        return { ...s, cardio };
+      }),
+    [],
+  );
+
+  /** Registra o cardio como feito com o tempo realizado (mín. 1 s). */
+  const finishCardio = useCallback((id: string, seconds: number) => {
+    const duration = Math.max(1, Math.round(seconds));
+    setState((s) => {
+      if (!s) return s;
+      const cardio = { ...(s.cardio ?? {}) };
+      delete cardio[id];
+      return {
+        ...s,
+        cardio,
+        done: { ...s.done, [id]: [{ weight: 0, reps: 0, duration }] },
+      };
+    });
+  }, []);
+
+  // Fim automático do cardio: vibra, apita e registra o tempo-alvo.
+  useEffect(() => {
+    if (!current || !isCardio || !cardioRunning || cardioDone) return;
+    if (cardioLeft > 0 || cardioFinished.current === current.id) return;
+    cardioFinished.current = current.id;
+    navigator.vibrate?.([300, 120, 300, 120, 300]);
+    playBeep();
+    toast("Cardio concluído! 🔥");
+    finishCardio(current.id, cardioTimer.total);
+  }, [current, isCardio, cardioRunning, cardioDone, cardioLeft, cardioTimer.total, finishCardio]);
 
   const completeSet = useCallback(() => {
     if (!current || !state) return;
@@ -199,6 +272,7 @@ function ActiveWorkout() {
 
   function undoLastSet() {
     if (!current || !state || doneSets.length === 0) return;
+    if (isCardio) cardioFinished.current = null;
     setState({
       ...state,
       done: { ...state.done, [current.id]: doneSets.slice(0, -1) },
@@ -207,14 +281,26 @@ function ActiveWorkout() {
 
   async function finish() {
     if (!state || finishing) return;
-    const sets = items.flatMap((it) =>
-      (state.done[it.id] ?? []).map((d, i) => ({
+    const sets = items.flatMap((it) => {
+      const done = [...(state.done[it.id] ?? [])];
+      // Cardio em andamento ao finalizar: registra o tempo já feito em vez de perder.
+      const timer = state.cardio?.[it.id];
+      if (
+        isCardioGroup(it.exercises?.muscle_group) &&
+        done.length === 0 &&
+        timer &&
+        cardioElapsedSeconds(timer, Date.now()) >= 1
+      ) {
+        done.push({ weight: 0, reps: 0, duration: cardioElapsedSeconds(timer, Date.now()) });
+      }
+      return done.map((d, i) => ({
         exercise_id: it.exercise_id,
         set_number: i + 1,
         weight_kg: d.weight,
         reps: d.reps,
-      })),
-    );
+        duration_seconds: d.duration ?? null,
+      }));
+    });
     if (sets.length === 0) {
       if (!confirm("Nenhuma série registrada. Sair sem salvar?")) return;
       localStorage.removeItem(storageKey(workoutId));
@@ -258,7 +344,11 @@ function ActiveWorkout() {
     );
 
   const totalSets = items.reduce(
-    (a, i) => a + (i.target_sets ?? 3) + (state.extraSets?.[i.id] ?? 0),
+    (a, i) =>
+      a +
+      (isCardioGroup(i.exercises?.muscle_group)
+        ? 1
+        : (i.target_sets ?? 3) + (state.extraSets?.[i.id] ?? 0)),
     0,
   );
   const doneTotal = Object.values(state.done).reduce((a, s) => a + s.length, 0);
@@ -330,7 +420,7 @@ function ActiveWorkout() {
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/65" />
             <span className="absolute bottom-2.5 left-3.5 z-10 text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-200">
-              DEMONSTRAÇÃO · {restSeconds}S DESCANSO
+              {isCardio ? "DEMONSTRAÇÃO · CARDIO" : `DEMONSTRAÇÃO · ${restSeconds}S DESCANSO`}
             </span>
           </div>
 
@@ -338,7 +428,10 @@ function ActiveWorkout() {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="ft-eyebrow mb-1.5 text-emerald-400">
-                  {ex?.muscle_group ?? "EXERCÍCIO"} · META {current.target_reps ?? "8-12"} REPS
+                  {ex?.muscle_group ?? "EXERCÍCIO"} ·{" "}
+                  {isCardio
+                    ? `META ${formatDurationLabel(cardioTotal).toUpperCase()}`
+                    : `META ${current.target_reps ?? "8-12"} REPS`}
                 </p>
                 <h1 className="text-[22px] font-bold leading-tight tracking-[-0.03em]">
                   {ex?.name}
@@ -370,152 +463,261 @@ function ActiveWorkout() {
                 <strong className="font-semibold text-zinc-300">Primeiro registro</strong>
               ) : (
                 <strong className="font-bold tabular-nums text-zinc-200">
-                  {lastSets.map((s) => `${s.weight_kg}kg × ${s.reps}`).join(" · ")}
+                  {lastSets
+                    .map((s) =>
+                      s.duration_seconds
+                        ? formatDurationLabel(s.duration_seconds)
+                        : `${s.weight_kg}kg × ${s.reps}`,
+                    )
+                    .join(" · ")}
                 </strong>
               )}
             </div>
 
-            {/* Cabeçalho da Tabela de Séries */}
-            <div className="mt-5 grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2 px-1 pb-2 text-center text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-600">
-              <span>SÉRIE</span>
-              <span>KG</span>
-              <span>REPS</span>
-              <span>FEITO</span>
-            </div>
-
-            {/* Linhas de Séries */}
-            <div className="space-y-2">
-              {Array.from({ length: targetSets }).map((_, i) => {
-                const done = doneSets[i];
-                const isCurrent = i === doneSets.length;
-                const isLastDone = i === doneSets.length - 1;
-
-                if (done) {
-                  return (
-                    <div key={i} className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
-                      <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
-                        {i + 1}
+            {isCardio ? (
+              <div className="mt-5">
+                {cardioDone ? (
+                  <div className="flex items-center justify-between rounded-[16px] border border-emerald-400/30 bg-emerald-500/10 p-4">
+                    <div>
+                      <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-400">
+                        CARDIO CONCLUÍDO
                       </span>
-                      <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
-                        {done.weight}
-                      </div>
-                      <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
-                        {done.reps}
-                      </div>
+                      <strong className="text-[28px] font-bold tabular-nums leading-tight">
+                        {formatClock(cardioDone.duration ?? 0)}
+                      </strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={undoLastSet}
+                      title="Toque para desfazer"
+                      aria-label="Desfazer cardio concluído"
+                      className="grid h-[46px] w-[46px] place-items-center rounded-[13px] bg-emerald-400 text-[#052e22] transition-transform active:scale-95"
+                    >
+                      <Check className="h-5 w-5" strokeWidth={2.6} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-[18px] border border-white/[0.08] bg-[#17171a] p-4">
+                    <div className="text-center">
+                      <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-500">
+                        {cardioRunning
+                          ? "EM ANDAMENTO"
+                          : isCardioStarted(cardioTimer, now)
+                            ? "PAUSADO"
+                            : "TEMPO DO CARDIO"}
+                      </span>
+                      <strong
+                        className="block text-[56px] font-bold leading-none tracking-[-0.04em] tabular-nums text-foreground"
+                        aria-live="off"
+                      >
+                        {formatClock(cardioLeft)}
+                      </strong>
+                    </div>
+                    <div className="mb-4 mt-4 h-[3px] overflow-hidden rounded-full bg-[#202024]">
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.round((cardioElapsedSeconds(cardioTimer, now) / cardioTimer.total) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        primeAudio();
+                        cardioFinished.current = null;
+                        setCardioTimer(
+                          current.id,
+                          cardioRunning
+                            ? pauseCardio(cardioTimer, Date.now())
+                            : startCardio(cardioTimer, Date.now()),
+                        );
+                      }}
+                      className="ft-cta flex h-14 w-full items-center justify-center gap-2 rounded-[16px] text-sm transition-transform active:scale-[0.985]"
+                    >
+                      {cardioRunning ? (
+                        <>
+                          <Pause className="h-4 w-4" /> Pausar
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-4 w-4" />{" "}
+                          {isCardioStarted(cardioTimer, now) ? "Retomar" : "Iniciar cardio"}
+                        </>
+                      )}
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={isLastDone ? undoLastSet : undefined}
-                        title={isLastDone ? "Toque para desfazer última série" : "Série concluída"}
-                        className="grid h-[46px] w-[46px] place-items-center rounded-[13px] bg-emerald-400 text-[#052e22] transition-transform active:scale-95"
+                        onClick={() => setCardioTimer(current.id, addCardioTime(cardioTimer, 60))}
+                        className="h-12 rounded-[14px] bg-emerald-500/15 text-xs font-bold text-emerald-400 transition-colors hover:bg-emerald-500/25"
                       >
-                        <Check className="h-5 w-5" strokeWidth={2.6} />
+                        +1 min
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isCardioStarted(cardioTimer, now)}
+                        onClick={() =>
+                          finishCardio(current.id, cardioElapsedSeconds(cardioTimer, Date.now()))
+                        }
+                        className="h-12 rounded-[14px] bg-zinc-800 text-xs font-bold text-zinc-200 transition-colors hover:bg-zinc-700 disabled:opacity-40"
+                      >
+                        Concluir agora
                       </button>
                     </div>
-                  );
-                }
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Cabeçalho da Tabela de Séries */}
+                <div className="mt-5 grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2 px-1 pb-2 text-center text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-600">
+                  <span>SÉRIE</span>
+                  <span>KG</span>
+                  <span>REPS</span>
+                  <span>FEITO</span>
+                </div>
 
-                if (isCurrent) {
-                  return (
-                    <div key={i} className="space-y-2">
-                      <div className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
-                        <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
+                {/* Linhas de Séries */}
+                <div className="space-y-2">
+                  {Array.from({ length: targetSets }).map((_, i) => {
+                    const done = doneSets[i];
+                    const isCurrent = i === doneSets.length;
+                    const isLastDone = i === doneSets.length - 1;
+
+                    if (done) {
+                      return (
+                        <div
+                          key={i}
+                          className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2"
+                        >
+                          <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
+                            {i + 1}
+                          </span>
+                          <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
+                            {done.weight}
+                          </div>
+                          <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
+                            {done.reps}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={isLastDone ? undoLastSet : undefined}
+                            title={
+                              isLastDone ? "Toque para desfazer última série" : "Série concluída"
+                            }
+                            className="grid h-[46px] w-[46px] place-items-center rounded-[13px] bg-emerald-400 text-[#052e22] transition-transform active:scale-95"
+                          >
+                            <Check className="h-5 w-5" strokeWidth={2.6} />
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    if (isCurrent) {
+                      return (
+                        <div key={i} className="space-y-2">
+                          <div className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
+                            <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
+                              {i + 1}
+                            </span>
+                            <input
+                              aria-label={`Carga da série ${i + 1} em kg`}
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={weight}
+                              onChange={(e) => setWeight(e.target.value)}
+                              className="h-[49px] w-full rounded-[13px] border border-emerald-500/50 bg-[#1b1b1f] text-center text-[17px] font-bold tabular-nums text-foreground outline-hidden focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
+                            />
+                            <input
+                              aria-label={`Repetições da série ${i + 1}`}
+                              inputMode="numeric"
+                              placeholder="10"
+                              value={reps}
+                              onChange={(e) => setReps(e.target.value)}
+                              className="h-[49px] w-full rounded-[13px] border border-emerald-500/50 bg-[#1b1b1f] text-center text-[17px] font-bold tabular-nums text-foreground outline-hidden focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
+                            />
+                            <button
+                              type="button"
+                              onClick={completeSet}
+                              aria-label={`Concluir série ${i + 1}`}
+                              className="grid h-[46px] w-[46px] place-items-center rounded-[13px] border border-emerald-400/40 bg-emerald-500/15 text-emerald-400 transition-colors hover:bg-emerald-500 hover:text-[#052e22] active:scale-95"
+                            >
+                              <Check className="h-5 w-5" strokeWidth={2.5} />
+                            </button>
+                          </div>
+                          {/* Ajuste fino rápido com uma mão */}
+                          <div className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
+                            <span />
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => bumpWeight(-2.5)}
+                                className="h-11 rounded-[11px] bg-[#18181b] text-[11px] font-bold text-zinc-400 active:bg-zinc-800"
+                              >
+                                −2.5
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => bumpWeight(2.5)}
+                                className="h-11 rounded-[11px] bg-[#18181b] text-[11px] font-bold text-emerald-400 active:bg-zinc-800"
+                              >
+                                +2.5
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => bumpReps(-1)}
+                                className="h-11 rounded-[11px] bg-[#18181b] text-[11px] font-bold text-zinc-400 active:bg-zinc-800"
+                              >
+                                −1
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => bumpReps(1)}
+                                className="h-11 rounded-[11px] bg-[#18181b] text-[11px] font-bold text-emerald-400 active:bg-zinc-800"
+                              >
+                                +1
+                              </button>
+                            </div>
+                            <span />
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={i}
+                        className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2 opacity-45"
+                      >
+                        <span className="text-center text-xs font-bold tabular-nums text-zinc-500">
                           {i + 1}
                         </span>
-                        <input
-                          aria-label={`Carga da série ${i + 1} em kg`}
-                          inputMode="decimal"
-                          placeholder="0"
-                          value={weight}
-                          onChange={(e) => setWeight(e.target.value)}
-                          className="h-[49px] w-full rounded-[13px] border border-emerald-500/50 bg-[#1b1b1f] text-center text-[17px] font-bold tabular-nums text-foreground outline-hidden focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                        <input
-                          aria-label={`Repetições da série ${i + 1}`}
-                          inputMode="numeric"
-                          placeholder="10"
-                          value={reps}
-                          onChange={(e) => setReps(e.target.value)}
-                          className="h-[49px] w-full rounded-[13px] border border-emerald-500/50 bg-[#1b1b1f] text-center text-[17px] font-bold tabular-nums text-foreground outline-hidden focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                        <button
-                          type="button"
-                          onClick={completeSet}
-                          aria-label={`Concluir série ${i + 1}`}
-                          className="grid h-[46px] w-[46px] place-items-center rounded-[13px] border border-emerald-400/40 bg-emerald-500/15 text-emerald-400 transition-colors hover:bg-emerald-500 hover:text-[#052e22] active:scale-95"
-                        >
-                          <Check className="h-5 w-5" strokeWidth={2.5} />
-                        </button>
-                      </div>
-                      {/* Ajuste fino rápido com uma mão */}
-                      <div className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2">
-                        <span />
-                        <div className="grid grid-cols-2 gap-1">
-                          <button
-                            type="button"
-                            onClick={() => bumpWeight(-2.5)}
-                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-zinc-400 active:bg-zinc-800"
-                          >
-                            −2.5
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => bumpWeight(2.5)}
-                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-emerald-400 active:bg-zinc-800"
-                          >
-                            +2.5
-                          </button>
+                        <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#18181b] text-sm font-semibold tabular-nums text-zinc-500">
+                          —
                         </div>
-                        <div className="grid grid-cols-2 gap-1">
-                          <button
-                            type="button"
-                            onClick={() => bumpReps(-1)}
-                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-zinc-400 active:bg-zinc-800"
-                          >
-                            −1
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => bumpReps(1)}
-                            className="h-8 rounded-[9px] bg-[#18181b] text-[11px] font-bold text-emerald-400 active:bg-zinc-800"
-                          >
-                            +1
-                          </button>
+                        <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#18181b] text-sm font-semibold tabular-nums text-zinc-500">
+                          {current.target_reps ?? "10"}
                         </div>
-                        <span />
+                        <div className="grid h-[46px] w-[46px] place-items-center rounded-[13px] border border-white/[0.06] bg-[#202024] text-zinc-600">
+                          <Check className="h-4 w-4" />
+                        </div>
                       </div>
-                    </div>
-                  );
-                }
+                    );
+                  })}
+                </div>
 
-                return (
-                  <div
-                    key={i}
-                    className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2 opacity-45"
-                  >
-                    <span className="text-center text-xs font-bold tabular-nums text-zinc-500">
-                      {i + 1}
-                    </span>
-                    <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#18181b] text-sm font-semibold tabular-nums text-zinc-500">
-                      —
-                    </div>
-                    <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#18181b] text-sm font-semibold tabular-nums text-zinc-500">
-                      {current.target_reps ?? "10"}
-                    </div>
-                    <div className="grid h-[46px] w-[46px] place-items-center rounded-[13px] border border-white/[0.06] bg-[#202024] text-zinc-600">
-                      <Check className="h-4 w-4" />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={addExtraSet}
-              className="mt-3 flex h-[48px] w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400"
-            >
-              <Plus className="h-4 w-4" /> Adicionar série
-            </button>
+                <button
+                  type="button"
+                  onClick={addExtraSet}
+                  className="mt-3 flex h-[48px] w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400"
+                >
+                  <Plus className="h-4 w-4" /> Adicionar série
+                </button>
+              </>
+            )}
           </div>
         </article>
 
