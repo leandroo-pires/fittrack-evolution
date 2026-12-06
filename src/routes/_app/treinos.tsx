@@ -123,7 +123,7 @@ function WorkoutsPage() {
         }
       />
 
-      <div className="px-[18px] pt-1">
+      <div className="px-[18px] pt-1 lg:px-0">
         {/* Card de Consistência Semanal */}
         <section className="grid grid-cols-[42px_1fr] items-center gap-3 rounded-[18px] border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.12] to-emerald-500/[0.025] p-3.5">
           <div className="grid h-[42px] w-[42px] place-items-center rounded-[14px] bg-emerald-500/15 text-emerald-400">
@@ -179,11 +179,13 @@ function WorkoutsPage() {
         </div>
 
         {/* Lista de Fichas */}
-        <div className="space-y-3.5">
-          {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400" />}
+        <div className="space-y-3.5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:space-y-0 xl:grid-cols-3">
+          {isLoading && (
+            <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400 lg:col-span-full" />
+          )}
 
           {!isLoading && data.length === 0 && (
-            <div className="ft-card border-dashed p-8 text-center">
+            <div className="ft-card border-dashed p-8 text-center lg:col-span-full">
               <p className="text-base font-bold">Nenhuma ficha ainda</p>
               <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
                 Crie sua primeira rotina personalizada ou importe pelo código na aba Perfil.

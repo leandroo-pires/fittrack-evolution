@@ -121,6 +121,12 @@
   }
 }
 
+@media (min-width: 1024px) {
+  body {
+    background-color: var(--background);
+  }
+}
+
 @keyframes ftPageIn {
   from {
     opacity: 0;

@@ -1,18 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { Dumbbell, Home, TrendingUp, User } from "lucide-react";
-
-const items = [
-  { to: "/treinos", label: "Treinos", icon: Home },
-  { to: "/exercicios", label: "Exercícios", icon: Dumbbell },
-  { to: "/evolucao", label: "Evolução", icon: TrendingUp },
-  { to: "/perfil", label: "Perfil", icon: User },
-] as const;
+import { navItems as items } from "./nav-items";
 
 export function BottomNav() {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed bottom-3.5 left-1/2 z-50 w-[min(calc(100%-28px),402px)] -translate-x-1/2 rounded-[24px] border border-white/10 bg-[#18181b]/85 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_12px_40px_rgba(0,0,0,0.5)] backdrop-blur-xl"
+      className="fixed bottom-3.5 lg:hidden left-1/2 z-50 w-[min(calc(100%-28px),402px)] -translate-x-1/2 rounded-[24px] border border-white/10 bg-[#18181b]/85 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_12px_40px_rgba(0,0,0,0.5)] backdrop-blur-xl"
     >
       <ul className="grid grid-cols-4 items-center">
         {items.map(({ to, label, icon: Icon }) => (

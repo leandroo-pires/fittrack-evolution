@@ -109,56 +109,63 @@ function EvolutionPage() {
         }
       />
 
-      <div className="space-y-3 px-[18px] pb-4 pt-1">
-        {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400" />}
-
-        {/* KPIs Topo (Peso Atual & Gordura Corporal) */}
-        {!isLoading && (
-          <div className="grid grid-cols-2 gap-3">
-            <article className="ft-card p-4">
-              <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
-                PESO ATUAL
-              </span>
-              <strong className="my-1.5 block text-[24px] font-bold tracking-[-0.04em] tabular-nums">
-                {kpis.latestW !== null ? kpis.latestW.toFixed(1).replace(".", ",") : "—"}
-                {kpis.latestW !== null && (
-                  <small className="ml-1 text-xs font-medium text-zinc-500">kg</small>
-                )}
-              </strong>
-              <p className="text-[10px] font-semibold text-emerald-400">
-                {kpis.diffW === null
-                  ? "Registre para comparar"
-                  : kpis.diffW === 0
-                    ? "Estável"
-                    : `${kpis.diffW > 0 ? "↑" : "↓"} ${Math.abs(kpis.diffW).toFixed(1).replace(".", ",")} kg`}
-              </p>
-            </article>
-
-            <article className="ft-card p-4">
-              <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
-                GORDURA CORPORAL
-              </span>
-              <strong className="my-1.5 block text-[24px] font-bold tracking-[-0.04em] tabular-nums">
-                {kpis.latestFat !== null ? kpis.latestFat.toFixed(1).replace(".", ",") : "—"}
-                {kpis.latestFat !== null && (
-                  <small className="ml-1 text-xs font-medium text-zinc-500">%</small>
-                )}
-              </strong>
-              <p className="text-[10px] font-semibold text-emerald-400">
-                {kpis.diffFat === null
-                  ? "Opcional no registro"
-                  : kpis.diffFat === 0
-                    ? "Estável"
-                    : `${kpis.diffFat > 0 ? "↑" : "↓"} ${Math.abs(kpis.diffFat).toFixed(1).replace(".", ",")}%`}
-              </p>
-            </article>
-          </div>
+      <div className="px-[18px] pb-4 pt-1 lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-4 lg:px-0">
+        {isLoading && (
+          <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400 lg:col-span-full" />
         )}
 
-        {!isLoading && <MetricChart metrics={metrics} />}
-        {user && <FrequencyChart userId={user.id} />}
-        {!isLoading && <PhotoCompare metrics={metrics} />}
-        {!isLoading && <History metrics={metrics} />}
+        <div className="space-y-3">
+          {/* KPIs Topo (Peso Atual & Gordura Corporal) */}
+          {!isLoading && (
+            <div className="grid grid-cols-2 gap-3">
+              <article className="ft-card p-4">
+                <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+                  PESO ATUAL
+                </span>
+                <strong className="my-1.5 block text-[24px] font-bold tracking-[-0.04em] tabular-nums">
+                  {kpis.latestW !== null ? kpis.latestW.toFixed(1).replace(".", ",") : "—"}
+                  {kpis.latestW !== null && (
+                    <small className="ml-1 text-xs font-medium text-zinc-500">kg</small>
+                  )}
+                </strong>
+                <p className="text-[10px] font-semibold text-emerald-400">
+                  {kpis.diffW === null
+                    ? "Registre para comparar"
+                    : kpis.diffW === 0
+                      ? "Estável"
+                      : `${kpis.diffW > 0 ? "↑" : "↓"} ${Math.abs(kpis.diffW).toFixed(1).replace(".", ",")} kg`}
+                </p>
+              </article>
+
+              <article className="ft-card p-4">
+                <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+                  GORDURA CORPORAL
+                </span>
+                <strong className="my-1.5 block text-[24px] font-bold tracking-[-0.04em] tabular-nums">
+                  {kpis.latestFat !== null ? kpis.latestFat.toFixed(1).replace(".", ",") : "—"}
+                  {kpis.latestFat !== null && (
+                    <small className="ml-1 text-xs font-medium text-zinc-500">%</small>
+                  )}
+                </strong>
+                <p className="text-[10px] font-semibold text-emerald-400">
+                  {kpis.diffFat === null
+                    ? "Opcional no registro"
+                    : kpis.diffFat === 0
+                      ? "Estável"
+                      : `${kpis.diffFat > 0 ? "↑" : "↓"} ${Math.abs(kpis.diffFat).toFixed(1).replace(".", ",")}%`}
+                </p>
+              </article>
+            </div>
+          )}
+
+          {!isLoading && <MetricChart metrics={metrics} />}
+          {user && <FrequencyChart userId={user.id} />}
+        </div>
+
+        <div className="mt-3 space-y-3 lg:mt-0">
+          {!isLoading && <PhotoCompare metrics={metrics} />}
+          {!isLoading && <History metrics={metrics} />}
+        </div>
       </div>
 
       <Dialog open={adding} onOpenChange={setAdding}>

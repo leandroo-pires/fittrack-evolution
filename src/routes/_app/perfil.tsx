@@ -85,7 +85,7 @@ function ProfilePage() {
     <div className="ft-screen">
       <PageHeader eyebrow="ÁREA DO ATLETA" title="Perfil" />
 
-      <div className="space-y-4 px-[18px] pb-4 pt-1">
+      <div className="space-y-4 px-[18px] pb-4 pt-1 lg:columns-2 lg:gap-4 lg:space-y-0 lg:px-0 lg:[&>*]:mb-4 lg:[&>*]:break-inside-avoid">
         {isLoading && <Loader2 className="mx-auto mt-10 animate-spin text-emerald-400" />}
         {error && <p className="text-sm text-rose-400">Não foi possível carregar o perfil.</p>}
 

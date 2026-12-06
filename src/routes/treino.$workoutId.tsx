@@ -275,7 +275,7 @@ function ActiveWorkout() {
   const bumpReps = (d: number) => setReps(String(Math.max(0, Math.round((Number(reps) || 0) + d))));
 
   return (
-    <main className="relative mx-auto min-h-svh w-full max-w-[430px] overflow-x-hidden bg-background pb-32 min-[500px]:shadow-[0_0_80px_rgba(0,0,0,0.85)]">
+    <main className="relative mx-auto min-h-svh w-full max-w-[430px] overflow-x-hidden bg-background pb-32 min-[500px]:shadow-[0_0_80px_rgba(0,0,0,0.85)] lg:max-w-[760px] lg:overflow-visible">
       {/* Cabeçalho Sticky da Sessão */}
       <header className="sticky top-0 z-20 grid h-[78px] grid-cols-[48px_1fr_auto] items-center gap-2 border-b border-white/[0.08] bg-[#09090b]/90 px-4 backdrop-blur-xl">
         <button
@@ -553,7 +553,7 @@ function ActiveWorkout() {
 
       {/* Pill Flutuante do Cronômetro de Descanso */}
       {state.restEndsAt && restLeft > 0 && (
-        <div className="fixed bottom-4 left-1/2 z-50 flex h-[77px] w-[min(calc(100%-30px),400px)] -translate-x-1/2 items-center gap-2 rounded-[22px] border border-emerald-400/25 bg-[#18181b]/95 p-2.5 pl-4 shadow-[0_10px_35px_rgba(0,0,0,0.55),0_0_25px_rgba(16,185,129,0.08)] backdrop-blur-xl">
+        <div className="fixed bottom-4 left-1/2 z-50 flex h-[77px] w-[min(calc(100%-30px),400px)] -translate-x-1/2 lg:w-[min(calc(100%-30px),720px)] items-center gap-2 rounded-[22px] border border-emerald-400/25 bg-[#18181b]/95 p-2.5 pl-4 shadow-[0_10px_35px_rgba(0,0,0,0.55),0_0_25px_rgba(16,185,129,0.08)] backdrop-blur-xl">
           <div className="mr-auto">
             <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-400">
               DESCANSO

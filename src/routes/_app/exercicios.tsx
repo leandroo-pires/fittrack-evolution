@@ -63,9 +63,9 @@ function ExercisesPage() {
         }
       />
 
-      <div className="px-[18px] pt-1">
+      <div className="px-[18px] pt-1 lg:px-0">
         {/* Busca */}
-        <label className="flex h-[52px] items-center gap-2.5 rounded-[16px] border border-white/[0.08] bg-[#121215] px-4 text-zinc-500 focus-within:border-emerald-500/50">
+        <label className="flex h-[52px] items-center gap-2.5 rounded-[16px] border lg:max-w-md border-white/[0.08] bg-[#121215] px-4 text-zinc-500 focus-within:border-emerald-500/50">
           <Search className="h-[18px] w-[18px] shrink-0" />
           <input
             placeholder="Buscar exercício"
@@ -76,7 +76,7 @@ function ExercisesPage() {
         </label>
 
         {/* Filtros por Grupo Muscular */}
-        <div className="-mx-[18px] mt-3.5 flex gap-2 overflow-x-auto px-[18px] pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="-mx-[18px] mt-3.5 flex gap-2 overflow-x-auto px-[18px] pb-1.5 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[null, ...MUSCLE_GROUPS].map((g) => (
             <button
               key={g ?? "all"}
@@ -110,15 +110,15 @@ function ExercisesPage() {
         </div>
 
         {/* Grid 2 Colunas */}
-        <div className="grid grid-cols-2 gap-3 pb-4">
+        <div className="grid grid-cols-2 gap-3 pb-4 lg:grid-cols-4 lg:gap-4 xl:grid-cols-5">
           {isLoading && (
-            <Loader2 className="col-span-2 mx-auto mt-10 animate-spin text-emerald-400" />
+            <Loader2 className="col-span-full mx-auto mt-10 animate-spin text-emerald-400" />
           )}
           {error && (
-            <p className="col-span-2 text-sm text-rose-400">Erro ao carregar exercícios.</p>
+            <p className="col-span-full text-sm text-rose-400">Erro ao carregar exercícios.</p>
           )}
           {!isLoading && filtered.length === 0 && (
-            <p className="col-span-2 mt-10 text-center text-xs text-zinc-500">
+            <p className="col-span-full mt-10 text-center text-xs text-zinc-500">
               Nenhum exercício encontrado.
             </p>
           )}
@@ -129,7 +129,7 @@ function ExercisesPage() {
               onClick={() => setEditing(ex)}
               className="group relative overflow-hidden rounded-[18px] border border-white/[0.08] bg-[#121215] text-left transition-transform active:scale-[0.985]"
             >
-              <div className="relative h-[116px] w-full overflow-hidden bg-[#18181b]">
+              <div className="relative h-[116px] w-full overflow-hidden bg-[#18181b] lg:h-[140px]">
                 <ExerciseMedia url={ex.media_url} type={ex.media_type} className="h-full w-full" />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/55" />
                 <span className="absolute left-2.5 top-2.5 z-10 rounded-[6px] bg-[#09090b]/75 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-zinc-300 backdrop-blur-md">
