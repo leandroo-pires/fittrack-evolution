@@ -18,18 +18,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ExercisePicker, ExerciseThumb } from "@/components/app/exercise-picker";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   exercisesQuery,
   profileQuery,
@@ -65,6 +59,7 @@ function WorkoutsPage() {
   });
 
   const [editing, setEditing] = useState<WorkoutWithItems | "new" | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const todayLabel = useMemo(() => {
     const raw = format(new Date(), "EEEE, d 'de' MMMM", { locale: ptBR });
@@ -327,18 +322,39 @@ function WorkoutsPage() {
         </div>
       </div>
 
-      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setEditing(null);
+            setPickerOpen(false);
+          }
+        }}
+      >
+        <DialogContent
+          className={cn(
+            "max-h-[90vh] max-w-[410px] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]",
+            pickerOpen && "lg:max-w-[760px]",
+          )}
+        >
           <DialogHeader>
             <DialogTitle className="text-lg font-bold tracking-[-0.03em]">
-              {editing === "new" ? "Nova ficha" : "Editar ficha"}
+              {pickerOpen
+                ? "Escolher exercícios"
+                : editing === "new"
+                  ? "Nova ficha"
+                  : "Editar ficha"}
             </DialogTitle>
           </DialogHeader>
           {editing !== null && (
             <WorkoutForm
               key={editing === "new" ? "new" : editing.id}
               workout={editing === "new" ? null : editing}
-              onDone={() => setEditing(null)}
+              onDone={() => {
+                setEditing(null);
+                setPickerOpen(false);
+              }}
+              onPickerChange={setPickerOpen}
             />
           )}
         </DialogContent>
@@ -359,9 +375,11 @@ interface Row {
 function WorkoutForm({
   workout,
   onDone,
+  onPickerChange,
 }: {
   workout: WorkoutWithItems | null;
   onDone: () => void;
+  onPickerChange?: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
   const { data: exercises = [] } = useQuery(exercisesQuery());
@@ -379,6 +397,28 @@ function WorkoutForm({
       ),
     })) ?? [],
   );
+
+  // Seletor visual de exercícios: "add" escolhe vários de uma vez; um número troca a linha i.
+  const [picker, setPicker] = useState<"add" | number | null>(null);
+  const openPicker = (p: "add" | number | null) => {
+    setPicker(p);
+    onPickerChange?.(p !== null);
+  };
+  const newRow = (exercise_id: string): Row => ({
+    exercise_id,
+    target_sets: 3,
+    target_reps: "8-12",
+    rest_seconds: 90,
+    duration_min: 20,
+  });
+  function handlePicked(ids: string[]) {
+    if (picker === "add") setRows((r) => [...r, ...ids.map(newRow)]);
+    else if (typeof picker === "number" && ids[0])
+      setRows((r) =>
+        r.map((row, idx) => (idx === picker ? { ...row, exercise_id: ids[0] ?? "" } : row)),
+      );
+    openPicker(null);
+  }
 
   const update = (i: number, patch: Partial<Row>) =>
     setRows((r) => r.map((row, idx) => (idx === i ? { ...row, ...patch } : row)));
@@ -462,6 +502,18 @@ function WorkoutForm({
     if (confirm("Excluir esta ficha? O histórico de treinos já feitos é mantido.")) remove.mutate();
   }
 
+  if (picker !== null)
+    return (
+      <ExercisePicker
+        exercises={exercises}
+        mode={picker === "add" ? "multi" : "single"}
+        inWorkoutIds={rows.map((r) => r.exercise_id)}
+        currentId={typeof picker === "number" ? rows[picker]?.exercise_id : undefined}
+        onConfirm={handlePicked}
+        onBack={() => openPicker(null)}
+      />
+    );
+
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="space-y-1.5">
@@ -495,18 +547,25 @@ function WorkoutForm({
             className="space-y-2.5 rounded-[16px] border border-white/[0.08] bg-[#18181b] p-3"
           >
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
-              <Select value={row.exercise_id} onValueChange={(v) => update(i, { exercise_id: v })}>
-                <SelectTrigger className="h-11 min-w-0 rounded-[12px] border-white/[0.08] bg-[#121215]">
-                  <SelectValue placeholder="Escolha o exercício" />
-                </SelectTrigger>
-                <SelectContent>
-                  {exercises.map((ex) => (
-                    <SelectItem key={ex.id} value={ex.id}>
-                      {ex.name} · {ex.muscle_group}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <button
+                type="button"
+                onClick={() => openPicker(i)}
+                aria-label="Trocar exercício"
+                className="flex h-14 min-w-0 items-center gap-3 rounded-[13px] border border-white/[0.08] bg-[#121215] p-1.5 pr-3 text-left transition-colors hover:border-emerald-500/40"
+              >
+                <ExerciseThumb
+                  exercise={exercises.find((e) => e.id === row.exercise_id)}
+                  className="h-11 w-11 shrink-0 rounded-[9px]"
+                />
+                <span className="min-w-0">
+                  <strong className="block truncate text-[13px] font-semibold">
+                    {exercises.find((e) => e.id === row.exercise_id)?.name ?? "Exercício removido"}
+                  </strong>
+                  <span className="block truncate text-[11px] text-zinc-500">
+                    {exercises.find((e) => e.id === row.exercise_id)?.muscle_group ?? "—"}
+                  </span>
+                </span>
+              </button>
               <div className="flex shrink-0">
                 <Button
                   type="button"
@@ -605,21 +664,11 @@ function WorkoutForm({
         ))}
         <button
           type="button"
-          onClick={() =>
-            setRows((r) => [
-              ...r,
-              {
-                exercise_id: "",
-                target_sets: 3,
-                target_reps: "8-12",
-                rest_seconds: 90,
-                duration_min: 20,
-              },
-            ])
-          }
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400"
+          onClick={() => openPicker("add")}
+          disabled={exercises.length === 0}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] border border-dashed border-white/15 bg-transparent text-xs font-semibold text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-emerald-400 disabled:opacity-50"
         >
-          <Plus className="h-4 w-4" /> Adicionar exercício
+          <Plus className="h-4 w-4" /> Adicionar exercícios
         </button>
         {exercises.length === 0 && (
           <p className="text-xs text-zinc-500">Cadastre exercícios na aba Exercícios primeiro.</p>
