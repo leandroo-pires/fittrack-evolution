@@ -17,6 +17,7 @@ import {
 import { Camera, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
+import { TrainingCalendar } from "@/components/app/training-calendar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -163,6 +164,7 @@ function EvolutionPage() {
         </div>
 
         <div className="mt-3 space-y-3 lg:mt-0">
+          {user && <TrainingCalendar userId={user.id} />}
           {!isLoading && <PhotoCompare metrics={metrics} />}
           {!isLoading && <History metrics={metrics} />}
         </div>

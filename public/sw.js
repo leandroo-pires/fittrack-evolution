@@ -4,7 +4,7 @@
  * - Só intercepta GET da mesma origem: Supabase, fontes e qualquer outro domínio passam direto.
  * - Dados (treinos, fotos, etc.) NUNCA são cacheados aqui: vêm sempre do Supabase.
  * Para forçar a renovação dos caches, aumente VERSION. */
-const VERSION = "v2";
+const VERSION = "v3";
 const ASSETS_CACHE = `fittrack-assets-${VERSION}`;
 const PAGES_CACHE = `fittrack-pages-${VERSION}`;
 const OFFLINE_URL = "/offline.html";
@@ -89,3 +89,47 @@ async function trim(cache, max) {
   const keys = await cache.keys();
   for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
 }
+
+// ---------------------------------------------------------------------------
+// Notificação do treino (HUD na barra de notificações).
+// Botões: pause | resume | add-rest. O estado do treino vive no app aberto:
+// aqui só repassamos a ação. Sem app aberto, abrimos o treino já com a ação.
+// ---------------------------------------------------------------------------
+self.addEventListener("notificationclick", (event) => {
+  const n = event.notification;
+  const action = event.action || "open";
+  const data = n.data || {};
+  if (!data.url) return n.close();
+
+  event.waitUntil(
+    (async () => {
+      // Em botões de ação o Android fecha a notificação; reexibe até o app atualizar o texto.
+      if (action !== "open") {
+        await self.registration.showNotification(n.title, {
+          body: n.body,
+          tag: n.tag,
+          icon: n.icon,
+          badge: n.badge,
+          data,
+          actions: n.actions,
+          silent: true,
+          requireInteraction: true,
+          renotify: false,
+        });
+      } else {
+        n.close();
+      }
+
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const target = wins.find((w) => new URL(w.url).pathname === data.url) || wins[0];
+      if (target) {
+        target.postMessage({ type: "ft-workout-action", action, workoutId: data.workoutId });
+        if (action === "open" && "focus" in target) await target.focus();
+        return;
+      }
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(`${data.url}?ft-action=${encodeURIComponent(action)}`);
+      }
+    })(),
+  );
+});

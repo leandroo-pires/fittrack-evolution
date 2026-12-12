@@ -2,6 +2,7 @@ import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Bell,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -35,6 +36,13 @@ import {
 } from "@/lib/cardio-timer";
 import { isCardioGroup, type Exercise, type SetLog, type WorkoutExercise } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import {
+  closeWorkoutNotification,
+  notificationPermission,
+  notificationsSupported,
+  requestNotificationPermission,
+  showWorkoutNotification,
+} from "@/lib/workout-notification";
 
 export const Route = createFileRoute("/treino/$workoutId")({
   ssr: false,
@@ -58,6 +66,12 @@ interface Backup {
   /** cronômetros de cardio por workout_exercises.id */
   cardio?: Record<string, CardioTimer>;
   restEndsAt: number | null;
+  /** treino pausado desde (ms epoch); null/undefined = rodando */
+  pausedAt?: number | null;
+  /** total de tempo já pausado (ms), descontado do cronômetro do treino */
+  pausedMs?: number;
+  /** cardios que estavam rodando ao pausar (voltam ao retomar) */
+  pausedCardio?: string[];
 }
 const storageKey = (id: string) => `fittrack:active:${id}`;
 /** Backups mais velhos que isso são descartados (sessão abandonada). */
@@ -164,7 +178,10 @@ function ActiveWorkout() {
     };
   }, []);
 
-  const restLeft = state?.restEndsAt ? remainingSeconds(state.restEndsAt, now) : 0;
+  // Com o treino pausado o relógio "congela" em pausedAt.
+  const activeNow = state?.pausedAt ?? now;
+  const elapsedSeconds = state ? (activeNow - state.startedAt - (state.pausedMs ?? 0)) / 1000 : 0;
+  const restLeft = state?.restEndsAt ? remainingSeconds(state.restEndsAt, activeNow) : 0;
   useEffect(() => {
     if (!state?.restEndsAt) {
       vibrated.current = false;
@@ -304,6 +321,7 @@ function ActiveWorkout() {
     if (sets.length === 0) {
       if (!confirm("Nenhuma série registrada. Sair sem salvar?")) return;
       localStorage.removeItem(storageKey(workoutId));
+      void closeWorkoutNotification();
       void navigate({ to: "/treinos" });
       return;
     }
@@ -311,7 +329,9 @@ function ActiveWorkout() {
     const { error: e } = await supabase.rpc("finish_workout", {
       p_workout_id: workoutId,
       p_title: data?.title ?? "Treino",
-      p_duration: Math.round((Date.now() - state.startedAt) / 1000),
+      p_duration: Math.round(
+        ((state.pausedAt ?? Date.now()) - state.startedAt - (state.pausedMs ?? 0)) / 1000,
+      ),
       p_sets: sets,
     });
     setFinishing(false);
@@ -320,15 +340,160 @@ function ActiveWorkout() {
       return;
     }
     localStorage.removeItem(storageKey(workoutId));
+    void closeWorkoutNotification();
     await qc.invalidateQueries({ queryKey: ["workout_logs"] });
     qc.removeQueries({ queryKey: ["active-workout"] });
     toast.success("Treino concluído! 💪");
     void navigate({ to: "/treinos" });
   }
 
+  // ---- Pausar / retomar o treino e somar descanso (app e botões da notificação) ----
+  const pauseWorkout = useCallback(() => {
+    setState((s) => {
+      if (!s || s.pausedAt) return s;
+      const t = Date.now();
+      const cardio = { ...(s.cardio ?? {}) };
+      const pausedCardio: string[] = [];
+      for (const [id, timer] of Object.entries(cardio)) {
+        if (isCardioRunning(timer)) {
+          cardio[id] = pauseCardio(timer, t);
+          pausedCardio.push(id);
+        }
+      }
+      return { ...s, pausedAt: t, cardio, pausedCardio };
+    });
+  }, []);
+
+  const resumeWorkout = useCallback(() => {
+    setState((s) => {
+      if (!s || !s.pausedAt) return s;
+      const t = Date.now();
+      const gap = t - s.pausedAt;
+      const cardio = { ...(s.cardio ?? {}) };
+      for (const id of s.pausedCardio ?? []) {
+        const timer = cardio[id];
+        if (timer) cardio[id] = startCardio(timer, t);
+      }
+      return {
+        ...s,
+        pausedAt: null,
+        pausedMs: (s.pausedMs ?? 0) + gap,
+        restEndsAt: s.restEndsAt ? s.restEndsAt + gap : null,
+        cardio,
+        pausedCardio: [],
+      };
+    });
+  }, []);
+
+  const addRest = useCallback((seconds: number) => {
+    setState((s) =>
+      s && s.restEndsAt
+        ? { ...s, restEndsAt: extendRest(s.restEndsAt, s.pausedAt ?? Date.now(), seconds) }
+        : s,
+    );
+  }, []);
+
+  // Ações vindas da notificação (service worker) ou de ?ft-action= ao abrir o app por ela.
+  const actionsRef = useRef({ pauseWorkout, resumeWorkout, addRest });
+  useEffect(() => {
+    actionsRef.current = { pauseWorkout, resumeWorkout, addRest };
+  });
+  const runAction = useCallback((action: string) => {
+    const a = actionsRef.current;
+    if (action === "pause") a.pauseWorkout();
+    else if (action === "resume") a.resumeWorkout();
+    else if (action === "add-rest") a.addRest(15);
+  }, []);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string; action?: string; workoutId?: string } | null;
+      if (d?.type === "ft-workout-action" && d.workoutId === workoutId && d.action)
+        runAction(d.action);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [workoutId, runAction]);
+  const paramHandled = useRef(false);
+  useEffect(() => {
+    if (!state || paramHandled.current) return;
+    paramHandled.current = true;
+    const url = new URL(window.location.href);
+    const action = url.searchParams.get("ft-action");
+    if (!action) return;
+    url.searchParams.delete("ft-action");
+    window.history.replaceState(null, "", url.toString());
+    runAction(action);
+  }, [state, runAction]);
+
+  // ---- HUD na barra de notificações ----
+  const [notifPerm, setNotifPerm] = useState(notificationPermission);
+  const [notifDismissed, setNotifDismissed] = useState(
+    () =>
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("fittrack:notif-dismissed") === "1",
+  );
+  const resting = !!state?.restEndsAt && restLeft > 0;
+  const notifKey = [
+    state?.index,
+    state ? Object.values(state.done).reduce((a, d) => a + d.length, 0) : 0,
+    state?.pausedAt ? 1 : 0,
+    resting ? state?.restEndsAt : 0,
+    isCardio && cardioRunning ? `${cardioTimer.startedAt}-${cardioTimer.total}` : 0,
+  ].join("|");
+  useEffect(() => {
+    if (!state || !current || !data || notifPerm !== "granted") return;
+    const total = data.items.reduce(
+      (a, i) =>
+        a +
+        (isCardioGroup(i.exercises?.muscle_group)
+          ? 1
+          : (i.target_sets ?? 3) + (state.extraSets?.[i.id] ?? 0)),
+      0,
+    );
+    const done = Object.values(state.done).reduce((a, d) => a + d.length, 0);
+    const mode = state.pausedAt
+      ? "paused"
+      : resting
+        ? "resting"
+        : isCardio && cardioRunning
+          ? "cardio"
+          : "working";
+    void showWorkoutNotification({
+      workoutId,
+      workoutTitle: data.title,
+      exerciseName: ex?.name ?? "Exercício",
+      setLabel: isCardio
+        ? "Cardio"
+        : `Série ${Math.min(doneSets.length + 1, targetSets)} de ${targetSets}`,
+      doneSets: done,
+      totalSets: total,
+      mode,
+      untilTs:
+        mode === "resting"
+          ? state.restEndsAt
+          : mode === "cardio"
+            ? Date.now() + cardioLeft * 1000
+            : null,
+    });
+    // O texto usa horários absolutos: só reenvia quando algo relevante muda (notifKey).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notifKey, notifPerm]);
+
+  async function enableNotifications() {
+    const perm = await requestNotificationPermission();
+    setNotifPerm(perm);
+    if (perm === "denied") toast("Notificações bloqueadas no navegador");
+  }
+  function dismissNotifPrompt() {
+    localStorage.setItem("fittrack:notif-dismissed", "1");
+    setNotifDismissed(true);
+  }
+
   function cancel() {
     if (!confirm("Descartar este treino? As séries registradas serão perdidas.")) return;
     localStorage.removeItem(storageKey(workoutId));
+    void closeWorkoutNotification();
     void navigate({ to: "/treinos" });
   }
 
@@ -380,22 +545,81 @@ function ActiveWorkout() {
           <span className="block truncate text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-500">
             {data?.title}
           </span>
-          <strong className="text-[20px] font-bold tracking-[0.03em] text-foreground tabular-nums">
-            {formatClock((now - state.startedAt) / 1000)}
+          <strong
+            className={cn(
+              "text-[20px] font-bold tracking-[0.03em] tabular-nums",
+              state.pausedAt ? "text-amber-400" : "text-foreground",
+            )}
+          >
+            {formatClock(elapsedSeconds)}
           </strong>
         </div>
-        <button
-          type="button"
-          onClick={finish}
-          disabled={finishing}
-          className="inline-flex h-[43px] items-center justify-center gap-1.5 rounded-[13px] border border-rose-500/25 bg-rose-500/[0.09] px-3.5 text-xs font-bold text-rose-400 transition-colors hover:bg-rose-500/15"
-        >
-          {finishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Finalizar
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={state.pausedAt ? resumeWorkout : pauseWorkout}
+            aria-label={state.pausedAt ? "Retomar treino" : "Pausar treino"}
+            aria-pressed={!!state.pausedAt}
+            className={cn(
+              "grid h-12 w-12 place-items-center rounded-[16px] border transition-colors",
+              state.pausedAt
+                ? "border-amber-400/40 bg-amber-400/15 text-amber-300"
+                : "border-white/[0.08] bg-transparent text-zinc-300 hover:bg-white/[0.04]",
+            )}
+          >
+            {state.pausedAt ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
+          </button>
+          <button
+            type="button"
+            onClick={finish}
+            disabled={finishing}
+            className="inline-flex h-[43px] items-center justify-center gap-1.5 rounded-[13px] border border-rose-500/25 bg-rose-500/[0.09] px-3.5 text-xs font-bold text-rose-400 transition-colors hover:bg-rose-500/15"
+          >
+            {finishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Finalizar
+          </button>
+        </div>
       </header>
 
-      <div className="px-4 pb-8 pt-5">
+      {/* Convite para ativar a barra de notificações do treino */}
+      {notificationsSupported() && notifPerm === "default" && !notifDismissed && (
+        <div className="mx-4 mt-4 flex items-center gap-3 rounded-[16px] border border-white/[0.08] bg-[#121215] p-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-emerald-500/15 text-emerald-400">
+            <Bell className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <strong className="block text-[12.5px] font-bold">
+              Treino na barra de notificações
+            </strong>
+            <span className="block text-[11px] leading-snug text-zinc-500">
+              Veja a série atual e pause ou some descanso sem abrir o app.
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void enableNotifications()}
+            className="h-11 shrink-0 rounded-[13px] bg-emerald-500/15 px-3.5 text-xs font-bold text-emerald-400 hover:bg-emerald-500/25"
+          >
+            Ativar
+          </button>
+          <button
+            type="button"
+            onClick={dismissNotifPrompt}
+            aria-label="Agora não"
+            className="grid h-11 w-9 shrink-0 place-items-center text-zinc-500 hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "px-4 pb-8 pt-5 transition-opacity",
+          state.pausedAt && "pointer-events-none opacity-40",
+        )}
+        aria-hidden={state.pausedAt ? true : undefined}
+      >
         {/* Progresso do Exercício */}
         <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.1em] text-zinc-500">
           <span>
@@ -754,7 +978,7 @@ function ActiveWorkout() {
       </div>
 
       {/* Pill Flutuante do Cronômetro de Descanso */}
-      {state.restEndsAt && restLeft > 0 && (
+      {!state.pausedAt && state.restEndsAt && restLeft > 0 && (
         <div className="fixed bottom-4 left-1/2 z-50 flex h-[77px] w-[min(calc(100%-30px),400px)] -translate-x-1/2 lg:w-[min(calc(100%-30px),720px)] items-center gap-2 rounded-[22px] border border-emerald-400/25 bg-[#18181b]/95 p-2.5 pl-4 shadow-[0_10px_35px_rgba(0,0,0,0.55),0_0_25px_rgba(16,185,129,0.08)] backdrop-blur-xl">
           <div className="mr-auto">
             <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-400">
@@ -766,12 +990,7 @@ function ActiveWorkout() {
           </div>
           <button
             type="button"
-            onClick={() =>
-              setState({
-                ...state,
-                restEndsAt: extendRest(state.restEndsAt ?? Date.now(), Date.now(), 15),
-              })
-            }
+            onClick={() => addRest(15)}
             className="h-[47px] min-w-[58px] rounded-[14px] bg-emerald-500/15 px-3 text-xs font-bold text-emerald-400 transition-colors hover:bg-emerald-500/25"
           >
             +15s
@@ -782,6 +1001,30 @@ function ActiveWorkout() {
             className="h-[47px] min-w-[58px] rounded-[14px] bg-zinc-800 px-3 text-xs font-bold text-zinc-200 transition-colors hover:bg-zinc-700"
           >
             Pular
+          </button>
+        </div>
+      )}
+
+      {/* Barra de treino pausado */}
+      {state.pausedAt && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 z-50 flex h-[77px] w-[min(calc(100%-30px),400px)] -translate-x-1/2 items-center gap-2 rounded-[22px] border border-amber-400/30 bg-[#18181b]/95 p-2.5 pl-4 shadow-[0_10px_35px_rgba(0,0,0,0.55)] backdrop-blur-xl lg:w-[min(calc(100%-30px),720px)]"
+        >
+          <div className="mr-auto">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-amber-400">
+              TREINO PAUSADO
+            </span>
+            <strong className="text-[24px] font-bold leading-tight tabular-nums text-foreground">
+              {formatClock(elapsedSeconds)}
+            </strong>
+          </div>
+          <button
+            type="button"
+            onClick={resumeWorkout}
+            className="ft-cta flex h-[47px] items-center gap-2 rounded-[14px] px-5 text-sm"
+          >
+            <Play className="h-4 w-4" /> Retomar
           </button>
         </div>
       )}

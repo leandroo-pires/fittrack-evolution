@@ -14,11 +14,13 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
+import { Route as AppAmigosRouteImport } from './routes/_app/amigos'
 import { Route as AppEvolucaoRouteImport } from './routes/_app/evolucao'
 import { Route as AppExerciciosRouteImport } from './routes/_app/exercicios'
 import { Route as AppPerfilRouteImport } from './routes/_app/perfil'
 import { Route as AppTreinosRouteImport } from './routes/_app/treinos'
 import { Route as TreinoWorkoutIdRouteImport } from './routes/treino.$workoutId'
+import { Route as AppAmigoFriendIdRouteImport } from './routes/_app/amigo.$friendId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -43,6 +45,11 @@ const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
   id: '/redefinir-senha',
   path: '/redefinir-senha',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppAmigosRoute = AppAmigosRouteImport.update({
+  id: '/amigos',
+  path: '/amigos',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppEvolucaoRoute = AppEvolucaoRouteImport.update({
   id: '/evolucao',
@@ -69,28 +76,37 @@ const TreinoWorkoutIdRoute = TreinoWorkoutIdRouteImport.update({
   path: '/treino/$workoutId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAmigoFriendIdRoute = AppAmigoFriendIdRouteImport.update({
+  id: '/amigo/$friendId',
+  path: '/amigo/$friendId',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/privacidade': typeof PrivacidadeRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/amigos': typeof AppAmigosRoute
   '/evolucao': typeof AppEvolucaoRoute
   '/exercicios': typeof AppExerciciosRoute
   '/perfil': typeof AppPerfilRoute
   '/treinos': typeof AppTreinosRoute
   '/treino/$workoutId': typeof TreinoWorkoutIdRoute
+  '/amigo/$friendId': typeof AppAmigoFriendIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/privacidade': typeof PrivacidadeRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/amigos': typeof AppAmigosRoute
   '/evolucao': typeof AppEvolucaoRoute
   '/exercicios': typeof AppExerciciosRoute
   '/perfil': typeof AppPerfilRoute
   '/treinos': typeof AppTreinosRoute
   '/treino/$workoutId': typeof TreinoWorkoutIdRoute
+  '/amigo/$friendId': typeof AppAmigoFriendIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -99,11 +115,13 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/privacidade': typeof PrivacidadeRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/_app/amigos': typeof AppAmigosRoute
   '/_app/evolucao': typeof AppEvolucaoRoute
   '/_app/exercicios': typeof AppExerciciosRoute
   '/_app/perfil': typeof AppPerfilRoute
   '/_app/treinos': typeof AppTreinosRoute
   '/treino/$workoutId': typeof TreinoWorkoutIdRoute
+  '/_app/amigo/$friendId': typeof AppAmigoFriendIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -112,22 +130,26 @@ export interface FileRouteTypes {
     | '/login'
     | '/privacidade'
     | '/redefinir-senha'
+    | '/amigos'
     | '/evolucao'
     | '/exercicios'
     | '/perfil'
     | '/treinos'
     | '/treino/$workoutId'
+    | '/amigo/$friendId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
     | '/privacidade'
     | '/redefinir-senha'
+    | '/amigos'
     | '/evolucao'
     | '/exercicios'
     | '/perfil'
     | '/treinos'
     | '/treino/$workoutId'
+    | '/amigo/$friendId'
   id:
     | '__root__'
     | '/'
@@ -135,11 +157,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/privacidade'
     | '/redefinir-senha'
+    | '/_app/amigos'
     | '/_app/evolucao'
     | '/_app/exercicios'
     | '/_app/perfil'
     | '/_app/treinos'
     | '/treino/$workoutId'
+    | '/_app/amigo/$friendId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -188,6 +212,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RedefinirSenhaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/amigos': {
+      id: '/_app/amigos'
+      path: '/amigos'
+      fullPath: '/amigos'
+      preLoaderRoute: typeof AppAmigosRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/evolucao': {
       id: '/_app/evolucao'
       path: '/evolucao'
@@ -223,21 +254,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TreinoWorkoutIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/amigo/$friendId': {
+      id: '/_app/amigo/$friendId'
+      path: '/amigo/$friendId'
+      fullPath: '/amigo/$friendId'
+      preLoaderRoute: typeof AppAmigoFriendIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
+  AppAmigosRoute: typeof AppAmigosRoute
   AppEvolucaoRoute: typeof AppEvolucaoRoute
   AppExerciciosRoute: typeof AppExerciciosRoute
   AppPerfilRoute: typeof AppPerfilRoute
   AppTreinosRoute: typeof AppTreinosRoute
+  AppAmigoFriendIdRoute: typeof AppAmigoFriendIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAmigosRoute: AppAmigosRoute,
   AppEvolucaoRoute: AppEvolucaoRoute,
   AppExerciciosRoute: AppExerciciosRoute,
   AppPerfilRoute: AppPerfilRoute,
   AppTreinosRoute: AppTreinosRoute,
+  AppAmigoFriendIdRoute: AppAmigoFriendIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

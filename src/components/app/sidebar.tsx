@@ -3,11 +3,38 @@ import { useQuery } from "@tanstack/react-query";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useAuth } from "@/lib/auth";
 import { profileQuery } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 import { navItems } from "./nav-items";
+import { useFriendBadge, useIsNavActive } from "./use-friend-badge";
+
+function SideLink({ to, label, icon: Icon, badge }: (typeof navItems)[number] & { badge: number }) {
+  const active = useIsNavActive(to);
+  return (
+    <Link
+      to={to}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "group relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400",
+        active
+          ? "bg-emerald-500/12 text-emerald-400"
+          : "text-zinc-400 hover:bg-white/[0.04] hover:text-foreground",
+      )}
+    >
+      <Icon className="h-[19px] w-[19px]" strokeWidth={1.9} />
+      {label}
+      {badge > 0 && (
+        <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-emerald-400 px-1.5 text-[10px] font-extrabold tabular-nums text-[#052e22]">
+          {badge}
+        </span>
+      )}
+    </Link>
+  );
+}
 
 /** Navegação lateral para telas largas (computador). No celular fica a BottomNav. */
 export function Sidebar() {
   const { user } = useAuth();
+  const incoming = useFriendBadge();
   const { data: profile } = useQuery({
     ...profileQuery(user?.id ?? ""),
     enabled: !!user,
@@ -33,19 +60,9 @@ export function Sidebar() {
 
       <nav aria-label="Navegação principal">
         <ul className="space-y-1">
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <li key={to}>
-              <Link
-                to={to}
-                className="group relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-zinc-400 transition-colors hover:bg-white/[0.04] hover:text-foreground focus-visible:outline-2 focus-visible:outline-emerald-400"
-                activeProps={{
-                  className: "!bg-emerald-500/12 !text-emerald-400",
-                  "aria-current": "page",
-                }}
-              >
-                <Icon className="h-[19px] w-[19px]" strokeWidth={1.9} />
-                {label}
-              </Link>
+          {navItems.map((item) => (
+            <li key={item.to}>
+              <SideLink {...item} badge={item.to === "/amigos" ? incoming : 0} />
             </li>
           ))}
         </ul>
