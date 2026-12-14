@@ -1,7 +1,7 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ChevronRight, Loader2, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ChevronRight, Globe, Loader2, Lock, Plus, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { ExerciseMedia } from "@/components/app/media";
@@ -33,12 +33,19 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/exercicios")({
-  head: () => pageHead("Exercícios", "Sua biblioteca de exercícios por grupo muscular."),
+  head: () => pageHead("Exercícios", "Biblioteca de exercícios públicos e pessoais."),
   component: ExercisesPage,
 });
 
 function ExercisesPage() {
+  const { user } = useAuth();
   const { data = [], isLoading, error } = useQuery(exercisesQuery());
+  const { data: profile } = useQuery({
+    ...profileQuery(user?.id ?? ""),
+    enabled: !!user?.id,
+  });
+  const isAdmin = profile?.role === "admin";
+
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState<string | null>(null);
   const [editing, setEditing] = useState<Exercise | "new" | null>(null);
@@ -143,6 +150,11 @@ function ExercisesPage() {
             >
               <div className="relative h-[116px] w-full overflow-hidden bg-[#0c0c0e] lg:h-[140px]">
                 <ExerciseMedia url={ex.media_url} type={ex.media_type} className="h-full w-full" />
+                {!ex.is_public && (
+                  <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-[7px] bg-[#09090b]/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-zinc-300 backdrop-blur-md">
+                    <Lock className="h-2.5 w-2.5 text-emerald-400" /> Pessoal
+                  </span>
+                )}
               </div>
               <div className="min-h-[68px] py-3 pl-3 pr-8">
                 <p className="mb-1 text-[9px] font-bold uppercase tracking-[0.09em] text-emerald-400">
@@ -163,28 +175,25 @@ function ExercisesPage() {
         </div>
       </div>
 
-      <ExerciseDialog value={editing} onClose={() => setEditing(null)} />
+      <ExerciseDialog value={editing} isAdmin={isAdmin} onClose={() => setEditing(null)} />
     </div>
   );
 }
 
 function ExerciseDialog({
   value,
+  isAdmin,
   onClose,
 }: {
   value: Exercise | "new" | null;
+  isAdmin: boolean;
   onClose: () => void;
 }) {
   const { user } = useAuth();
-  const { data: profile } = useQuery({
-    ...profileQuery(user?.id ?? ""),
-    enabled: !!user?.id,
-  });
   const open = value !== null;
   const current = value === "new" || value === null ? null : value;
-  const isAdmin = profile?.role === "admin";
   const isOwner = !!current && current.user_id === user?.id;
-  const canEdit = !current || isOwner || isAdmin;
+  const canEdit = !current || isOwner || (isAdmin && current.is_public);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -203,7 +212,12 @@ function ExerciseDialog({
         </DialogHeader>
         {open &&
           (canEdit ? (
-            <ExerciseForm key={current?.id ?? "new"} exercise={current} onDone={onClose} />
+            <ExerciseForm
+              key={current?.id ?? "new"}
+              exercise={current}
+              isAdmin={isAdmin}
+              onDone={onClose}
+            />
           ) : (
             <ExerciseReadOnly exercise={current} />
           ))}
@@ -238,7 +252,7 @@ function ExerciseReadOnly({ exercise }: { exercise: Exercise }) {
         )}
       </div>
       <p className="text-[11px] text-zinc-500">
-        Exercício da comunidade — disponível para adicionar nas suas fichas de treino.
+        Exercício público — disponível para adicionar nas suas fichas de treino.
       </p>
     </div>
   );
@@ -246,12 +260,21 @@ function ExerciseReadOnly({ exercise }: { exercise: Exercise }) {
 
 const ACCEPTED = ["image/gif", "image/jpeg", "image/png", "image/webp"];
 
-function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone: () => void }) {
+function ExerciseForm({
+  exercise,
+  isAdmin,
+  onDone,
+}: {
+  exercise: Exercise | null;
+  isAdmin: boolean;
+  onDone: () => void;
+}) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [name, setName] = useState(exercise?.name ?? "");
   const [muscle, setMuscle] = useState(exercise?.muscle_group ?? MUSCLE_GROUPS[0] ?? "");
   const [notes, setNotes] = useState(exercise?.notes ?? "");
+  const [isPublic, setIsPublic] = useState<boolean>(exercise ? exercise.is_public : isAdmin);
   const [file, setFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState(
     exercise?.media_type === "video_url" ? (exercise.media_url ?? "") : "",
@@ -310,6 +333,7 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
         notes: notes.trim() || null,
         media_url,
         media_type,
+        is_public: isAdmin ? isPublic : false,
       };
       const { error } = exercise
         ? await supabase.from("exercises").update(row).eq("id", exercise.id)
@@ -383,6 +407,53 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
           </p>
         )}
       </div>
+
+      {isAdmin ? (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isPublic}
+          onClick={() => setIsPublic((v) => !v)}
+          className="flex w-full items-center justify-between rounded-[14px] border border-white/[0.08] bg-[#18181b] p-3 text-left transition-colors hover:border-emerald-500/40"
+        >
+          <div className="flex items-center gap-2.5">
+            {isPublic ? (
+              <Globe className="h-4 w-4 shrink-0 text-emerald-400" />
+            ) : (
+              <Lock className="h-4 w-4 shrink-0 text-zinc-400" />
+            )}
+            <div>
+              <p className="text-xs font-semibold text-foreground">
+                {isPublic ? "Exercício público" : "Exercício pessoal"}
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                {isPublic
+                  ? "Visível para todos os usuários do site."
+                  : "Visível apenas para você e em fichas exportadas."}
+              </p>
+            </div>
+          </div>
+          <span
+            className={cn(
+              "inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors",
+              isPublic ? "bg-emerald-500" : "bg-zinc-700",
+            )}
+          >
+            <span
+              className={cn(
+                "h-5 w-5 rounded-full bg-white transition-transform",
+                isPublic ? "translate-x-5" : "translate-x-0",
+              )}
+            />
+          </span>
+        </button>
+      ) : (
+        <p className="flex items-center gap-2 rounded-[13px] border border-white/[0.06] bg-[#18181b] px-3 py-2.5 text-[11px] text-zinc-400">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          <span>Exercício pessoal: visível apenas para você e em fichas que você compartilhar.</span>
+        </p>
+      )}
+
       <div className="space-y-1.5">
         <Label htmlFor="ex-notes" className="text-xs font-semibold text-zinc-400">
           Observações técnicas
