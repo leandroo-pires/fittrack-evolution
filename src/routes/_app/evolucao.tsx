@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+﻿import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { addDays, format, parseISO, startOfWeek, subWeeks } from "date-fns";
@@ -16,6 +16,7 @@ import {
 } from "recharts";
 import { Camera, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { ExerciseProgressSection } from "@/components/app/exercise-progress";
 import { PageHeader } from "@/components/app/page-header";
 import { TrainingCalendar } from "@/components/app/training-calendar";
 import { Button } from "@/components/ui/button";
@@ -159,6 +160,7 @@ function EvolutionPage() {
             </div>
           )}
 
+          {user && <ExerciseProgressSection userId={user.id} />}
           {!isLoading && <MetricChart metrics={metrics} />}
           {user && <FrequencyChart userId={user.id} />}
         </div>

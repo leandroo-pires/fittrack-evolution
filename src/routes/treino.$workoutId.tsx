@@ -1,25 +1,38 @@
-import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
+﻿import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { format, parseISO } from "date-fns";
+import { ptBR } from "date-fns/locale";
 import {
   Bell,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  History,
   Loader2,
   Pause,
   Play,
   Plus,
+  Trash2,
+  Trophy,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ExerciseMedia, MediaViewer } from "@/components/app/media";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pageHead } from "@/lib/head";
 import { playBeep, primeAudio } from "@/lib/alert";
-import { lastSetsByExercise, sortItems } from "@/lib/queries";
+import {
+  clearActiveWorkoutBackup,
+  readActiveWorkoutBackup,
+  writeActiveWorkoutBackup,
+  type ActiveWorkoutBackup,
+} from "@/lib/active-workout";
+import { exerciseHistoryQuery, lastSetsByExercise, sortItems } from "@/lib/queries";
 import { extendRest, formatClock, remainingSeconds } from "@/lib/rest-timer";
 import {
   DEFAULT_CARDIO_SECONDS,
@@ -49,48 +62,6 @@ export const Route = createFileRoute("/treino/$workoutId")({
   head: () => pageHead("Treino ativo", "Sessão de treino em andamento."),
   component: ActiveWorkoutGate,
 });
-
-interface DoneSet {
-  weight: number;
-  reps: number;
-  /** só cardio: tempo realizado em segundos */
-  duration?: number;
-}
-interface Backup {
-  startedAt: number;
-  index: number;
-  /** séries concluídas por workout_exercises.id */
-  done: Record<string, DoneSet[]>;
-  /** séries extras adicionadas pelo usuário por workout_exercises.id */
-  extraSets?: Record<string, number>;
-  /** cronômetros de cardio por workout_exercises.id */
-  cardio?: Record<string, CardioTimer>;
-  restEndsAt: number | null;
-  /** treino pausado desde (ms epoch); null/undefined = rodando */
-  pausedAt?: number | null;
-  /** total de tempo já pausado (ms), descontado do cronômetro do treino */
-  pausedMs?: number;
-  /** cardios que estavam rodando ao pausar (voltam ao retomar) */
-  pausedCardio?: string[];
-}
-const storageKey = (id: string) => `fittrack:active:${id}`;
-/** Backups mais velhos que isso são descartados (sessão abandonada). */
-const MAX_BACKUP_AGE_MS = 12 * 60 * 60 * 1000;
-
-function readBackup(workoutId: string): Backup | null {
-  try {
-    const raw = localStorage.getItem(storageKey(workoutId));
-    if (!raw) return null;
-    const b = JSON.parse(raw) as Backup;
-    if (typeof b.startedAt !== "number" || Date.now() - b.startedAt > MAX_BACKUP_AGE_MS) {
-      localStorage.removeItem(storageKey(workoutId));
-      return null;
-    }
-    return b;
-  } catch {
-    return null;
-  }
-}
 
 function ActiveWorkoutGate() {
   const { user, loading } = useAuth();
@@ -126,17 +97,19 @@ function ActiveWorkout() {
     },
   });
 
-  const [state, setState] = useState<Backup | null>(null);
+  const [state, setState] = useState<ActiveWorkoutBackup | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [weight, setWeight] = useState("");
   const [reps, setReps] = useState("");
   const [finishing, setFinishing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const vibrated = useRef(false);
 
   // Restaura a sessão do localStorage ou começa uma nova (nada vai ao banco até finalizar).
   useEffect(() => {
     setState(
-      readBackup(workoutId) ?? {
+      readActiveWorkoutBackup(workoutId) ?? {
+        workoutId,
         startedAt: Date.now(),
         index: 0,
         done: {},
@@ -147,8 +120,12 @@ function ActiveWorkout() {
   }, [workoutId]);
 
   useEffect(() => {
-    if (state) localStorage.setItem(storageKey(workoutId), JSON.stringify(state));
-  }, [state, workoutId]);
+    if (!state) return;
+    writeActiveWorkoutBackup(workoutId, {
+      ...state,
+      workoutTitle: data?.title ?? state.workoutTitle,
+    });
+  }, [state, workoutId, data?.title]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -213,6 +190,29 @@ function ActiveWorkout() {
   const cardioRunning = isCardioRunning(cardioTimer);
   const cardioDone = isCardio ? doneSets[0] : undefined;
   const cardioFinished = useRef<string | null>(null);
+
+  const { data: exHistory = [], isLoading: loadingHistory } = useQuery(
+    exerciseHistoryQuery(current?.exercise_id ?? ""),
+  );
+
+  const prStats = useMemo(() => {
+    if (exHistory.length === 0) return null;
+    let maxWeight = 0;
+    let maxRepsForPr = 0;
+    let maxDuration = 0;
+    for (const session of exHistory) {
+      for (const s of session.sets) {
+        if (s.weight_kg > maxWeight || (s.weight_kg === maxWeight && s.reps > maxRepsForPr)) {
+          maxWeight = s.weight_kg;
+          maxRepsForPr = s.reps;
+        }
+        if ((s.duration_seconds ?? 0) > maxDuration) {
+          maxDuration = s.duration_seconds ?? 0;
+        }
+      }
+    }
+    return { maxWeight, maxRepsForPr, maxDuration, sessionsCount: exHistory.length };
+  }, [exHistory]);
 
   // Pré-preenche carga/reps com a série anterior ou com o histórico da última sessão.
   useEffect(() => {
@@ -300,7 +300,6 @@ function ActiveWorkout() {
     if (!state || finishing) return;
     const sets = items.flatMap((it) => {
       const done = [...(state.done[it.id] ?? [])];
-      // Cardio em andamento ao finalizar: registra o tempo já feito em vez de perder.
       const timer = state.cardio?.[it.id];
       if (
         isCardioGroup(it.exercises?.muscle_group) &&
@@ -320,7 +319,7 @@ function ActiveWorkout() {
     });
     if (sets.length === 0) {
       if (!confirm("Nenhuma série registrada. Sair sem salvar?")) return;
-      localStorage.removeItem(storageKey(workoutId));
+      clearActiveWorkoutBackup(workoutId);
       void closeWorkoutNotification();
       void navigate({ to: "/treinos" });
       return;
@@ -339,9 +338,11 @@ function ActiveWorkout() {
       toast.error("Não foi possível salvar o treino: " + e.message);
       return;
     }
-    localStorage.removeItem(storageKey(workoutId));
+    clearActiveWorkoutBackup(workoutId);
     void closeWorkoutNotification();
     await qc.invalidateQueries({ queryKey: ["workout_logs"] });
+    await qc.invalidateQueries({ queryKey: ["exercise-history"] });
+    await qc.invalidateQueries({ queryKey: ["logged-exercises-summary"] });
     qc.removeQueries({ queryKey: ["active-workout"] });
     toast.success("Treino concluído! 💪");
     void navigate({ to: "/treinos" });
@@ -476,7 +477,6 @@ function ActiveWorkout() {
             ? Date.now() + cardioLeft * 1000
             : null,
     });
-    // O texto usa horários absolutos: só reenvia quando algo relevante muda (notifKey).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notifKey, notifPerm]);
 
@@ -490,9 +490,13 @@ function ActiveWorkout() {
     setNotifDismissed(true);
   }
 
+  function minimize() {
+    void navigate({ to: "/treinos" });
+  }
+
   function cancel() {
     if (!confirm("Descartar este treino? As séries registradas serão perdidas.")) return;
-    localStorage.removeItem(storageKey(workoutId));
+    clearActiveWorkoutBackup(workoutId);
     void closeWorkoutNotification();
     void navigate({ to: "/treinos" });
   }
@@ -535,11 +539,12 @@ function ActiveWorkout() {
       <header className="sticky top-0 z-20 grid h-[78px] grid-cols-[48px_1fr_auto] items-center gap-2 border-b border-white/[0.08] bg-[#09090b]/90 px-4 backdrop-blur-xl">
         <button
           type="button"
-          onClick={cancel}
-          aria-label="Descartar treino"
+          onClick={minimize}
+          aria-label="Minimizar treino"
+          title="Minimizar treino e navegar no app"
           className="grid h-12 w-12 place-items-center rounded-[16px] border border-white/[0.08] bg-transparent text-zinc-300 transition-colors hover:bg-white/[0.04]"
         >
-          <X className="h-5 w-5" />
+          <ChevronDown className="h-5 w-5" />
         </button>
         <div className="min-w-0 text-center">
           <span className="block truncate text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-500">
@@ -573,7 +578,7 @@ function ActiveWorkout() {
             type="button"
             onClick={finish}
             disabled={finishing}
-            className="inline-flex h-[43px] items-center justify-center gap-1.5 rounded-[13px] border border-rose-500/25 bg-rose-500/[0.09] px-3.5 text-xs font-bold text-rose-400 transition-colors hover:bg-rose-500/15"
+            className="inline-flex h-[43px] items-center justify-center gap-1.5 rounded-[13px] border border-emerald-500/30 bg-emerald-500/15 px-3.5 text-xs font-bold text-emerald-400 transition-colors hover:bg-emerald-500/25"
           >
             {finishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Finalizar
@@ -686,23 +691,50 @@ function ActiveWorkout() {
               </p>
             )}
 
-            {/* Pill Última Vez */}
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-[10px] bg-[#1d1d21] px-2.5 py-2 text-[11px] text-zinc-400">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              <span>Última vez:</span>
-              {lastSets.length === 0 ? (
-                <strong className="font-semibold text-zinc-300">Primeiro registro</strong>
-              ) : (
-                <strong className="font-bold tabular-nums text-zinc-200">
-                  {lastSets
-                    .map((s) =>
-                      s.duration_seconds
-                        ? formatDurationLabel(s.duration_seconds)
-                        : `${s.weight_kg}kg × ${s.reps}`,
-                    )
-                    .join(" · ")}
-                </strong>
-              )}
+            {/* Pill Última Vez + PR + Botão Histórico */}
+            <div className="mt-3 space-y-2 rounded-[12px] bg-[#1d1d21] p-2.5 text-[11px] text-zinc-400">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span>Última vez:</span>
+                {lastSets.length === 0 ? (
+                  <strong className="font-semibold text-zinc-300">Primeiro registro</strong>
+                ) : (
+                  <strong className="font-bold tabular-nums text-zinc-200">
+                    {lastSets
+                      .map((s) =>
+                        s.duration_seconds
+                          ? formatDurationLabel(s.duration_seconds)
+                          : `${s.weight_kg}kg × ${s.reps}`,
+                      )
+                      .join(" · ")}
+                  </strong>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+                {prStats ? (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                    <Trophy className="h-3.5 w-3.5 shrink-0" />
+                    Recorde:{" "}
+                    <strong className="tabular-nums">
+                      {isCardio
+                        ? formatDurationLabel(prStats.maxDuration)
+                        : `${prStats.maxWeight}kg × ${prStats.maxRepsForPr}`}
+                    </strong>
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-zinc-500">Sem histórico anterior</span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-white/[0.06] px-2.5 text-[10px] font-bold text-emerald-400 transition-colors hover:bg-emerald-500/15"
+                >
+                  <History className="h-3 w-3" />
+                  Histórico{prStats ? ` (${prStats.sessionsCount})` : ""}
+                </button>
+              </div>
             </div>
 
             {isCardio ? (
@@ -982,9 +1014,114 @@ function ActiveWorkout() {
             Finalizar treino
           </button>
         )}
+
+        {/* Descartar sessão */}
+        <button
+          type="button"
+          onClick={cancel}
+          className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[14px] text-xs font-semibold text-rose-400/80 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+        >
+          <Trash2 className="h-3.5 w-3.5" /> Descartar treino
+        </button>
       </div>
 
-      {/* Pill Flutuante do Cronômetro de Descanso */}
+      {/* Modal de Histórico e Recordes do Exercício Atual */}
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="max-h-[85vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold tracking-[-0.02em]">
+              Histórico · {ex?.name}
+            </DialogTitle>
+          </DialogHeader>
+
+          {loadingHistory ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="animate-spin text-emerald-400" />
+            </div>
+          ) : exHistory.length === 0 ? (
+            <p className="py-6 text-center text-xs text-zinc-500">
+              Ainda não há treinos concluídos com este exercício.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {prStats && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-[14px] border border-amber-400/20 bg-amber-400/[0.07] p-3">
+                    <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-[0.09em] text-amber-300">
+                      <Trophy className="h-3 w-3" /> RECORDE PESSOAL
+                    </span>
+                    <strong className="mt-1 block text-lg font-bold tabular-nums text-foreground">
+                      {isCardio
+                        ? formatDurationLabel(prStats.maxDuration)
+                        : `${prStats.maxWeight} kg × ${prStats.maxRepsForPr}`}
+                    </strong>
+                  </div>
+                  <div className="rounded-[14px] border border-white/[0.08] bg-[#18181b] p-3">
+                    <span className="block text-[9px] font-bold uppercase tracking-[0.09em] text-zinc-500">
+                      SESSÕES FEITAS
+                    </span>
+                    <strong className="mt-1 block text-lg font-bold tabular-nums text-emerald-400">
+                      {prStats.sessionsCount}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              <ul className="divide-y divide-white/[0.08]">
+                {exHistory.map((session) => (
+                  <li key={session.workout_log_id} className="py-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <strong className="text-xs font-bold text-foreground">
+                        {format(parseISO(session.completed_at), "dd 'de' MMM, yyyy", {
+                          locale: ptBR,
+                        })}
+                      </strong>
+                      <span className="truncate text-[11px] text-zinc-500">
+                        {session.workout_title}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {session.sets.map((s) =>
+                        isCardio ? (
+                          <span
+                            key={s.id}
+                            className="rounded-[9px] border border-white/[0.08] bg-[#18181b] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-zinc-200"
+                          >
+                            {formatDurationLabel(s.duration_seconds ?? 0)}
+                          </span>
+                        ) : (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setWeight(String(s.weight_kg));
+                              setReps(String(s.reps));
+                              setHistoryOpen(false);
+                              toast.success(`Aplicado: ${s.weight_kg} kg × ${s.reps} reps`);
+                            }}
+                            title="Toque para usar esta carga e repetições"
+                            className="rounded-[9px] border border-white/[0.08] bg-[#18181b] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-zinc-200 transition-colors hover:border-emerald-400/50 hover:text-emerald-400"
+                          >
+                            {s.set_number}ª: {s.weight_kg}kg × {s.reps}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {!isCardio && (
+                <p className="text-[11px] text-zinc-500">
+                  Dica: toque em qualquer série anterior para preencher automaticamente a carga e as
+                  repetições na série atual.
+                </p>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Pill Flutuante do Cronómetro de Descanso */}
       {!state.pausedAt && state.restEndsAt && restLeft > 0 && (
         <div className="fixed bottom-4 left-1/2 z-50 flex h-[77px] w-[min(calc(100%-30px),400px)] -translate-x-1/2 lg:w-[min(calc(100%-30px),720px)] items-center gap-2 rounded-[22px] border border-emerald-400/25 bg-[#18181b]/95 p-2.5 pl-4 shadow-[0_10px_35px_rgba(0,0,0,0.55),0_0_25px_rgba(16,185,129,0.08)] backdrop-blur-xl">
           <div className="mr-auto">

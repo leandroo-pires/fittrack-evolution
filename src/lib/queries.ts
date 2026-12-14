@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+﻿import { queryOptions } from "@tanstack/react-query";
 import { supabase, PHOTO_BUCKET } from "./supabase";
 import type {
   BodyMetric,
@@ -119,6 +119,132 @@ export async function lastSetsByExercise(exerciseIds: string[]): Promise<Record<
   for (const k of Object.keys(result)) result[k]?.sort((a, b) => a.set_number - b.set_number);
   return result;
 }
+
+export interface ExerciseSessionHistory {
+  workout_log_id: string;
+  workout_title: string;
+  completed_at: string;
+  sets: SetLog[];
+  max_weight: number;
+  max_reps: number;
+  total_volume: number;
+  total_duration: number;
+}
+
+/** Histórico completo de sessões de um exercício específico (ordenado da mais recente para a mais antiga). */
+export const exerciseHistoryQuery = (exerciseId: string) =>
+  queryOptions({
+    queryKey: ["exercise-history", exerciseId],
+    enabled: !!exerciseId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("set_logs")
+        .select(
+          "id, workout_log_id, exercise_id, set_number, weight_kg, reps, duration_seconds, workout_logs!inner(id, workout_title, completed_at)",
+        )
+        .eq("exercise_id", exerciseId);
+      if (error) throw error;
+
+      type RawRow = SetLog & {
+        workout_logs:
+          | { id: string; workout_title: string; completed_at: string }
+          | { id: string; workout_title: string; completed_at: string }[];
+      };
+
+      const grouped = new Map<string, ExerciseSessionHistory>();
+      for (const raw of (data ?? []) as RawRow[]) {
+        const wl = Array.isArray(raw.workout_logs) ? raw.workout_logs[0] : raw.workout_logs;
+        if (!wl) continue;
+        const set: SetLog = {
+          id: raw.id,
+          workout_log_id: raw.workout_log_id,
+          exercise_id: raw.exercise_id,
+          set_number: raw.set_number,
+          weight_kg: Number(raw.weight_kg) || 0,
+          reps: Number(raw.reps) || 0,
+          duration_seconds: raw.duration_seconds ?? null,
+        };
+        const existing = grouped.get(wl.id);
+        if (!existing) {
+          grouped.set(wl.id, {
+            workout_log_id: wl.id,
+            workout_title: wl.workout_title,
+            completed_at: wl.completed_at,
+            sets: [set],
+            max_weight: set.weight_kg,
+            max_reps: set.reps,
+            total_volume: set.weight_kg * set.reps,
+            total_duration: set.duration_seconds ?? 0,
+          });
+        } else {
+          existing.sets.push(set);
+          existing.max_weight = Math.max(existing.max_weight, set.weight_kg);
+          existing.max_reps = Math.max(existing.max_reps, set.reps);
+          existing.total_volume += set.weight_kg * set.reps;
+          existing.total_duration += set.duration_seconds ?? 0;
+        }
+      }
+
+      const sessions = [...grouped.values()];
+      for (const s of sessions) {
+        s.sets.sort((a, b) => a.set_number - b.set_number);
+        s.total_volume = Math.round(s.total_volume * 10) / 10;
+      }
+      sessions.sort(
+        (a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime(),
+      );
+      return sessions;
+    },
+  });
+
+export interface LoggedExerciseSummary {
+  exercise_id: string;
+  session_count: number;
+  last_performed_at: string;
+}
+
+/** Lista de exercícios já executados pelo utilizador, ordenados pelo mais recente. */
+export const loggedExercisesSummaryQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["logged-exercises-summary", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("set_logs")
+        .select("exercise_id, workout_log_id, workout_logs!inner(user_id, completed_at)")
+        .eq("workout_logs.user_id", userId)
+        .not("exercise_id", "is", null);
+      if (error) throw error;
+
+      type Row = {
+        exercise_id: string | null;
+        workout_log_id: string;
+        workout_logs: { completed_at: string } | { completed_at: string }[];
+      };
+
+      const map = new Map<string, { logs: Set<string>; last: string }>();
+      for (const r of (data ?? []) as Row[]) {
+        if (!r.exercise_id) continue;
+        const wl = Array.isArray(r.workout_logs) ? r.workout_logs[0] : r.workout_logs;
+        const dt = wl?.completed_at ?? "";
+        const entry = map.get(r.exercise_id);
+        if (!entry) {
+          map.set(r.exercise_id, { logs: new Set([r.workout_log_id]), last: dt });
+        } else {
+          entry.logs.add(r.workout_log_id);
+          if (dt > entry.last) entry.last = dt;
+        }
+      }
+
+      return [...map.entries()]
+        .map(([exercise_id, v]) => ({
+          exercise_id,
+          session_count: v.logs.size,
+          last_performed_at: v.last,
+        }))
+        .sort((a, b) => b.last_performed_at.localeCompare(a.last_performed_at));
+    },
+  });
 
 export async function uploadFile(bucket: string, path: string, file: File) {
   const { error } = await supabase.storage
