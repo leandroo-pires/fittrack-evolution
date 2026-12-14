@@ -10,7 +10,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   History,
+  ListOrdered,
   Loader2,
   Pause,
   Play,
@@ -63,6 +65,16 @@ export const Route = createFileRoute("/treino/$workoutId")({
   component: ActiveWorkoutGate,
 });
 
+interface WorkoutSummary {
+  title: string;
+  durationSeconds: number;
+  totalSets: number;
+  completedExercises: number;
+  totalExercises: number;
+  totalVolumeKg: number;
+  prs: { exerciseName: string; label: string }[];
+}
+
 function ActiveWorkoutGate() {
   const { user, loading } = useAuth();
   if (loading)
@@ -103,6 +115,8 @@ function ActiveWorkout() {
   const [reps, setReps] = useState("");
   const [finishing, setFinishing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [exerciseListOpen, setExerciseListOpen] = useState(false);
+  const [summary, setSummary] = useState<WorkoutSummary | null>(null);
   const vibrated = useRef(false);
 
   // Restaura a sessão do localStorage ou começa uma nova (nada vai ao banco até finalizar).
@@ -120,12 +134,12 @@ function ActiveWorkout() {
   }, [workoutId]);
 
   useEffect(() => {
-    if (!state) return;
+    if (!state || summary) return;
     writeActiveWorkoutBackup(workoutId, {
       ...state,
       workoutTitle: data?.title ?? state.workoutTitle,
     });
-  }, [state, workoutId, data?.title]);
+  }, [state, workoutId, data?.title, summary]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -160,6 +174,7 @@ function ActiveWorkout() {
   const elapsedSeconds = state ? (activeNow - state.startedAt - (state.pausedMs ?? 0)) / 1000 : 0;
   const restLeft = state?.restEndsAt ? remainingSeconds(state.restEndsAt, activeNow) : 0;
   useEffect(() => {
+    if (summary) return;
     if (!state?.restEndsAt) {
       vibrated.current = false;
       return;
@@ -171,7 +186,7 @@ function ActiveWorkout() {
       toast("Descanso finalizado — bora pra próxima série!");
       setState((s) => (s ? { ...s, restEndsAt: null } : s));
     }
-  }, [restLeft, state?.restEndsAt]);
+  }, [restLeft, state?.restEndsAt, summary]);
 
   const items = data?.items ?? [];
   const current = items[state?.index ?? 0];
@@ -255,26 +270,53 @@ function ActiveWorkout() {
 
   // Fim automático do cardio: vibra, apita e registra o tempo-alvo.
   useEffect(() => {
-    if (!current || !isCardio || !cardioRunning || cardioDone) return;
+    if (summary || !current || !isCardio || !cardioRunning || cardioDone) return;
     if (cardioLeft > 0 || cardioFinished.current === current.id) return;
     cardioFinished.current = current.id;
     navigator.vibrate?.([300, 120, 300, 120, 300]);
     playBeep();
     toast("Cardio concluído! 🔥");
     finishCardio(current.id, cardioTimer.total);
-  }, [current, isCardio, cardioRunning, cardioDone, cardioLeft, cardioTimer.total, finishCardio]);
+  }, [
+    summary,
+    current,
+    isCardio,
+    cardioRunning,
+    cardioDone,
+    cardioLeft,
+    cardioTimer.total,
+    finishCardio,
+  ]);
 
   const completeSet = useCallback(() => {
     if (!current || !state) return;
     primeAudio();
     const w = Math.min(999, Math.max(0, Number(weight.replace(",", ".")) || 0));
     const r = Math.max(0, Math.round(Number(reps) || 0));
+
+    // Verifica se superou o recorde histórico + séries anteriores desta sessão
+    let isPr = false;
+    if (prStats && w > 0 && r > 0) {
+      let bestW = prStats.maxWeight;
+      let bestR = prStats.maxRepsForPr;
+      for (const prev of doneSets) {
+        if (prev.weight > bestW || (prev.weight === bestW && prev.reps > bestR)) {
+          bestW = prev.weight;
+          bestR = prev.reps;
+        }
+      }
+      if (w > bestW || (w === bestW && r > bestR)) {
+        isPr = true;
+        toast.success(`Novo recorde pessoal! 🏆 ${w} kg × ${r} reps`);
+      }
+    }
+
     setState({
       ...state,
-      done: { ...state.done, [current.id]: [...doneSets, { weight: w, reps: r }] },
+      done: { ...state.done, [current.id]: [...doneSets, { weight: w, reps: r, isPr }] },
       restEndsAt: restSeconds > 0 ? Date.now() + restSeconds * 1000 : null,
     });
-  }, [current, state, weight, reps, doneSets, restSeconds]);
+  }, [current, state, weight, reps, prStats, doneSets, restSeconds]);
 
   function addExtraSet() {
     if (!current || !state) return;
@@ -298,6 +340,9 @@ function ActiveWorkout() {
 
   async function finish() {
     if (!state || finishing) return;
+    const prs: { exerciseName: string; label: string }[] = [];
+    let completedExercises = 0;
+
     const sets = items.flatMap((it) => {
       const done = [...(state.done[it.id] ?? [])];
       const timer = state.cardio?.[it.id];
@@ -309,6 +354,19 @@ function ActiveWorkout() {
       ) {
         done.push({ weight: 0, reps: 0, duration: cardioElapsedSeconds(timer, Date.now()) });
       }
+      if (done.length > 0) {
+        completedExercises += 1;
+        const prSets = done.filter((d) => d.isPr);
+        if (prSets.length > 0) {
+          const best = prSets.reduce((a, b) =>
+            b.weight > a.weight || (b.weight === a.weight && b.reps > a.reps) ? b : a,
+          );
+          prs.push({
+            exerciseName: it.exercises?.name ?? "Exercício",
+            label: `${best.weight} kg × ${best.reps}`,
+          });
+        }
+      }
       return done.map((d, i) => ({
         exercise_id: it.exercise_id,
         set_number: i + 1,
@@ -317,6 +375,7 @@ function ActiveWorkout() {
         duration_seconds: d.duration ?? null,
       }));
     });
+
     if (sets.length === 0) {
       if (!confirm("Nenhuma série registrada. Sair sem salvar?")) return;
       clearActiveWorkoutBackup(workoutId);
@@ -324,13 +383,19 @@ function ActiveWorkout() {
       void navigate({ to: "/treinos" });
       return;
     }
+
+    const durationSeconds = Math.max(
+      1,
+      Math.round(((state.pausedAt ?? Date.now()) - state.startedAt - (state.pausedMs ?? 0)) / 1000),
+    );
+    const totalVolumeKg =
+      Math.round(sets.reduce((acc, s) => acc + s.weight_kg * s.reps, 0) * 10) / 10;
+
     setFinishing(true);
     const { error: e } = await supabase.rpc("finish_workout", {
       p_workout_id: workoutId,
       p_title: data?.title ?? "Treino",
-      p_duration: Math.round(
-        ((state.pausedAt ?? Date.now()) - state.startedAt - (state.pausedMs ?? 0)) / 1000,
-      ),
+      p_duration: durationSeconds,
       p_sets: sets,
     });
     setFinishing(false);
@@ -338,14 +403,23 @@ function ActiveWorkout() {
       toast.error("Não foi possível salvar o treino: " + e.message);
       return;
     }
+
     clearActiveWorkoutBackup(workoutId);
     void closeWorkoutNotification();
     await qc.invalidateQueries({ queryKey: ["workout_logs"] });
     await qc.invalidateQueries({ queryKey: ["exercise-history"] });
     await qc.invalidateQueries({ queryKey: ["logged-exercises-summary"] });
     qc.removeQueries({ queryKey: ["active-workout"] });
-    toast.success("Treino concluído! 💪");
-    void navigate({ to: "/treinos" });
+
+    setSummary({
+      title: data?.title ?? "Treino",
+      durationSeconds,
+      totalSets: sets.length,
+      completedExercises,
+      totalExercises: items.length,
+      totalVolumeKg,
+      prs,
+    });
   }
 
   // ---- Pausar / retomar o treino e somar descanso (app e botões da notificação) ----
@@ -443,7 +517,7 @@ function ActiveWorkout() {
     isCardio && cardioRunning ? `${cardioTimer.startedAt}-${cardioTimer.total}` : 0,
   ].join("|");
   useEffect(() => {
-    if (!state || !current || !data || notifPerm !== "granted") return;
+    if (summary || !state || !current || !data || notifPerm !== "granted") return;
     const total = data.items.reduce(
       (a, i) =>
         a +
@@ -478,7 +552,7 @@ function ActiveWorkout() {
             : null,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notifKey, notifPerm]);
+  }, [notifKey, notifPerm, summary]);
 
   async function enableNotifications() {
     const perm = await requestNotificationPermission();
@@ -499,6 +573,15 @@ function ActiveWorkout() {
     clearActiveWorkoutBackup(workoutId);
     void closeWorkoutNotification();
     void navigate({ to: "/treinos" });
+  }
+
+  if (summary) {
+    return (
+      <WorkoutSummaryScreen
+        summary={summary}
+        onDone={() => void navigate({ to: "/treinos" })}
+      />
+    );
   }
 
   if (isLoading || !state)
@@ -625,11 +708,18 @@ function ActiveWorkout() {
         )}
         aria-hidden={state.pausedAt ? true : undefined}
       >
-        {/* Progresso do Exercício */}
-        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.1em] text-zinc-500">
-          <span>
-            EXERCÍCIO {setIndex + 1} DE {items.length}
-          </span>
+        {/* Progresso e Atalho para Lista de Exercícios */}
+        <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.1em] text-zinc-500">
+          <button
+            type="button"
+            onClick={() => setExerciseListOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-[8px] bg-white/[0.05] px-2.5 py-1 text-[10px] font-bold text-zinc-300 transition-colors hover:bg-emerald-500/15 hover:text-emerald-400"
+          >
+            <ListOrdered className="h-3.5 w-3.5 text-emerald-400" />
+            <span>
+              EXERCÍCIO {setIndex + 1} DE {items.length}
+            </span>
+          </button>
           <strong className="tabular-nums text-emerald-400">{progressPct}%</strong>
         </div>
         <div className="mb-4 mt-2 h-[3px] overflow-hidden rounded-full bg-[#202024]">
@@ -854,13 +944,32 @@ function ActiveWorkout() {
                           key={i}
                           className="grid grid-cols-[35px_1fr_1fr_46px] items-center gap-2"
                         >
-                          <span className="text-center text-xs font-bold tabular-nums text-emerald-400">
+                          <span className="flex flex-col items-center justify-center text-center text-xs font-bold tabular-nums text-emerald-400">
                             {i + 1}
+                            {done.isPr && (
+                              <span className="mt-0.5 rounded bg-amber-400/20 px-1 text-[8px] font-extrabold text-amber-300">
+                                PR
+                              </span>
+                            )}
                           </span>
-                          <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
+                          <div
+                            className={cn(
+                              "flex h-[48px] items-center justify-center rounded-[13px] border text-[16px] font-bold tabular-nums",
+                              done.isPr
+                                ? "border-amber-400/30 bg-amber-400/[0.08] text-amber-200"
+                                : "border-white/[0.06] bg-[#17171a] text-zinc-400",
+                            )}
+                          >
                             {done.weight}
                           </div>
-                          <div className="flex h-[48px] items-center justify-center rounded-[13px] border border-white/[0.06] bg-[#17171a] text-[16px] font-bold tabular-nums text-zinc-400">
+                          <div
+                            className={cn(
+                              "flex h-[48px] items-center justify-center rounded-[13px] border text-[16px] font-bold tabular-nums",
+                              done.isPr
+                                ? "border-amber-400/30 bg-amber-400/[0.08] text-amber-200"
+                                : "border-white/[0.06] bg-[#17171a] text-zinc-400",
+                            )}
+                          >
                             {done.reps}
                           </div>
                           <button
@@ -1025,6 +1134,88 @@ function ActiveWorkout() {
         </button>
       </div>
 
+      {/* Modal de Lista Rápida de Exercícios */}
+      <Dialog open={exerciseListOpen} onOpenChange={setExerciseListOpen}>
+        <DialogContent className="max-h-[85vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold tracking-[-0.02em]">
+              Exercícios do treino
+            </DialogTitle>
+          </DialogHeader>
+          <ul className="space-y-2">
+            {items.map((it, idx) => {
+              const itemDone = state.done[it.id]?.length ?? 0;
+              const itemCardio = isCardioGroup(it.exercises?.muscle_group);
+              const itemTarget = itemCardio
+                ? 1
+                : (it.target_sets ?? 3) + (state.extraSets?.[it.id] ?? 0);
+              const isDone = itemDone >= itemTarget;
+              const isActive = idx === setIndex;
+
+              return (
+                <li key={it.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setState({ ...state, index: idx });
+                      setExerciseListOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-[14px] border p-3 text-left transition-colors",
+                      isActive
+                        ? "border-emerald-400/40 bg-emerald-500/10"
+                        : "border-white/[0.07] bg-[#18181b] hover:border-white/15",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid h-8 w-8 shrink-0 place-items-center rounded-[10px] text-xs font-bold tabular-nums",
+                        isDone
+                          ? "bg-emerald-400 text-[#052e22]"
+                          : isActive
+                            ? "bg-emerald-500/20 text-emerald-400"
+                            : "bg-white/[0.06] text-zinc-400",
+                      )}
+                    >
+                      {isDone ? <Check className="h-4 w-4" strokeWidth={2.6} /> : idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <strong className="block truncate text-[13px] font-bold text-foreground">
+                        {it.exercises?.name ?? `Exercício ${idx + 1}`}
+                      </strong>
+                      <span className="block text-[11px] text-zinc-500">
+                        {it.exercises?.muscle_group ?? "Exercício"} ·{" "}
+                        {itemCardio
+                          ? formatDurationLabel(
+                              it.target_duration_seconds ?? DEFAULT_CARDIO_SECONDS,
+                            )
+                          : `${itemTarget}×${it.target_reps ?? "8-12"}`}
+                      </span>
+                    </div>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-[8px] px-2 py-1 text-[10px] font-bold tabular-nums",
+                        isDone
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : itemDone > 0
+                            ? "bg-amber-400/15 text-amber-300"
+                            : "bg-white/[0.05] text-zinc-500",
+                      )}
+                    >
+                      {itemCardio
+                        ? isDone
+                          ? "Feito"
+                          : "Pendente"
+                        : `${itemDone}/${itemTarget}`}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </DialogContent>
+      </Dialog>
+
       {/* Modal de Histórico e Recordes do Exercício Atual */}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-h-[85vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
@@ -1172,6 +1363,114 @@ function ActiveWorkout() {
           </button>
         </div>
       )}
+    </main>
+  );
+}
+
+function WorkoutSummaryScreen({
+  summary,
+  onDone,
+}: {
+  summary: WorkoutSummary;
+  onDone: () => void;
+}) {
+  function copySummary() {
+    const lines = [
+      `💪 *${summary.title}* — FitTrack`,
+      `⏱️ Duração: ${formatClock(summary.durationSeconds)}`,
+      `🏋️ Volume total: ${summary.totalVolumeKg.toLocaleString("pt-BR")} kg`,
+      `✅ ${summary.totalSets} ${summary.totalSets === 1 ? "série" : "séries"} · ${summary.completedExercises}/${summary.totalExercises} exercícios`,
+    ];
+    if (summary.prs.length > 0) {
+      lines.push(
+        `🏆 Recordes: ${summary.prs.map((p) => `${p.exerciseName} (${p.label})`).join(", ")}`,
+      );
+    }
+    void navigator.clipboard?.writeText(lines.join("\n"));
+    toast.success("Resumo copiado!");
+  }
+
+  return (
+    <main className="mx-auto flex min-h-svh w-full max-w-[430px] flex-col justify-center bg-background px-5 py-8">
+      <div className="ft-card p-6 text-center">
+        <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-[18px] bg-emerald-500/15 text-emerald-400">
+          <Trophy className="h-7 w-7" />
+        </div>
+        <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-400">
+          TREINO CONCLUÍDO
+        </span>
+        <h1 className="mt-1 text-2xl font-bold tracking-[-0.03em] text-foreground">
+          {summary.title}
+        </h1>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5 text-left">
+          <div className="rounded-[14px] border border-white/[0.06] bg-[#18181b] p-3">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-500">
+              DURAÇÃO
+            </span>
+            <strong className="mt-1 block text-lg font-bold tabular-nums text-foreground">
+              {formatClock(summary.durationSeconds)}
+            </strong>
+          </div>
+          <div className="rounded-[14px] border border-white/[0.06] bg-[#18181b] p-3">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-500">
+              VOLUME TOTAL
+            </span>
+            <strong className="mt-1 block text-lg font-bold tabular-nums text-emerald-400">
+              {summary.totalVolumeKg.toLocaleString("pt-BR")} kg
+            </strong>
+          </div>
+          <div className="rounded-[14px] border border-white/[0.06] bg-[#18181b] p-3">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-500">
+              SÉRIES FEITAS
+            </span>
+            <strong className="mt-1 block text-lg font-bold tabular-nums text-foreground">
+              {summary.totalSets}
+            </strong>
+          </div>
+          <div className="rounded-[14px] border border-white/[0.06] bg-[#18181b] p-3">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-500">
+              EXERCÍCIOS
+            </span>
+            <strong className="mt-1 block text-lg font-bold tabular-nums text-foreground">
+              {summary.completedExercises}/{summary.totalExercises}
+            </strong>
+          </div>
+        </div>
+
+        {summary.prs.length > 0 && (
+          <div className="mt-4 rounded-[14px] border border-amber-400/25 bg-amber-400/[0.07] p-3 text-left">
+            <span className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.09em] text-amber-300">
+              <Trophy className="h-3.5 w-3.5" /> RECORDES PESSOAIS BATIDOS
+            </span>
+            <ul className="mt-1.5 space-y-1 text-xs">
+              {summary.prs.map((pr, idx) => (
+                <li key={idx} className="flex items-center justify-between gap-2">
+                  <span className="truncate font-semibold text-zinc-200">{pr.exerciseName}</span>
+                  <strong className="shrink-0 tabular-nums text-amber-300">{pr.label}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="mt-6 space-y-2.5">
+          <button
+            type="button"
+            onClick={copySummary}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-[15px] border border-white/[0.08] bg-[#18181b] text-xs font-bold text-zinc-200 transition-colors hover:bg-zinc-800"
+          >
+            <Copy className="h-4 w-4 text-emerald-400" /> Copiar resumo
+          </button>
+          <button
+            type="button"
+            onClick={onDone}
+            className="ft-cta flex h-12 w-full items-center justify-center rounded-[15px] text-sm transition-transform active:scale-[0.985]"
+          >
+            Concluir
+          </button>
+        </div>
+      </div>
     </main>
   );
 }

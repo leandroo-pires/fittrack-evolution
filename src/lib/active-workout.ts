@@ -5,6 +5,8 @@ export interface DoneSet {
   reps: number;
   /** Só cardio: tempo realizado em segundos */
   duration?: number;
+  /** Indica se a série bateu o recorde pessoal do exercício */
+  isPr?: boolean;
 }
 
 export interface ActiveWorkoutBackup {

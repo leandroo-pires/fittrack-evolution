@@ -1,11 +1,15 @@
 ﻿import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Pause, Play } from "lucide-react";
+import { toast } from "sonner";
+import { playBeep } from "@/lib/alert";
 import {
   ACTIVE_EVENT,
   getActiveWorkoutBackup,
+  writeActiveWorkoutBackup,
   type ActiveWorkoutBackup,
 } from "@/lib/active-workout";
+import { cardioRemainingSeconds, isCardioRunning } from "@/lib/cardio-timer";
 import { formatClock, remainingSeconds } from "@/lib/rest-timer";
 import { cn } from "@/lib/utils";
 
@@ -31,23 +35,80 @@ export function useActiveWorkoutBackup() {
 export function ActiveWorkoutBar() {
   const active = useActiveWorkoutBackup();
   const [now, setNow] = useState(() => Date.now());
+  const notifiedRestRef = useRef<number | null>(null);
+  const notifiedCardioRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), 500);
+    const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, [active]);
 
+  const activeNow = active ? (active.pausedAt ?? now) : now;
+  const restLeft =
+    active && !active.pausedAt && active.restEndsAt
+      ? remainingSeconds(active.restEndsAt, activeNow)
+      : 0;
+
+  // Alerta global quando o descanso termina enquanto o treino está minimizado
+  useEffect(() => {
+    if (!active || active.pausedAt || !active.restEndsAt) {
+      notifiedRestRef.current = null;
+      return;
+    }
+    if (restLeft === 0 && notifiedRestRef.current !== active.restEndsAt) {
+      notifiedRestRef.current = active.restEndsAt;
+      navigator.vibrate?.([300, 120, 300]);
+      playBeep();
+      toast("Descanso finalizado — bora pra próxima série!");
+      writeActiveWorkoutBackup(active.workoutId, { ...active, restEndsAt: null });
+    }
+  }, [active, restLeft]);
+
+  // Alerta global quando um cardio em andamento termina enquanto o treino está minimizado
+  useEffect(() => {
+    if (!active || active.pausedAt || !active.cardio) return;
+    const entries = Object.entries(active.cardio);
+    if (entries.length === 0) return;
+
+    let changed = false;
+    const nextCardio = { ...active.cardio };
+    const nextDone = { ...active.done };
+
+    for (const [itemId, timer] of entries) {
+      if (!isCardioRunning(timer)) continue;
+      if (cardioRemainingSeconds(timer, now) === 0 && !notifiedCardioRef.current.has(itemId)) {
+        notifiedCardioRef.current.add(itemId);
+        delete nextCardio[itemId];
+        nextDone[itemId] = [{ weight: 0, reps: 0, duration: Math.max(1, Math.round(timer.total)) }];
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      navigator.vibrate?.([300, 120, 300, 120, 300]);
+      playBeep();
+      toast("Cardio concluído! 🔥");
+      writeActiveWorkoutBackup(active.workoutId, {
+        ...active,
+        cardio: nextCardio,
+        done: nextDone,
+      });
+    }
+  }, [active, now]);
+
   if (!active) return null;
 
-  const activeNow = active.pausedAt ?? now;
   const elapsedSeconds = Math.max(
     0,
     (activeNow - active.startedAt - (active.pausedMs ?? 0)) / 1000,
   );
-  const restLeft =
-    !active.pausedAt && active.restEndsAt ? remainingSeconds(active.restEndsAt, activeNow) : 0;
   const doneCount = Object.values(active.done ?? {}).reduce((acc, s) => acc + s.length, 0);
+
+  const runningCardioEntry = !active.pausedAt
+    ? Object.values(active.cardio ?? {}).find((t) => isCardioRunning(t))
+    : undefined;
+  const cardioLeft = runningCardioEntry ? cardioRemainingSeconds(runningCardioEntry, now) : 0;
 
   return (
     <Link
@@ -91,7 +152,9 @@ export function ActiveWorkoutBar() {
               ? "TREINO PAUSADO"
               : restLeft > 0
                 ? `DESCANSO ${formatClock(restLeft)}`
-                : "TREINO ATIVO"}
+                : cardioLeft > 0
+                  ? `CARDIO ${formatClock(cardioLeft)}`
+                  : "TREINO ATIVO"}
           </span>
           <span className="text-[10px] font-semibold tabular-nums text-zinc-400">
             · {formatClock(elapsedSeconds)}
