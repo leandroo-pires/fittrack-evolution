@@ -25,7 +25,12 @@ export function ExerciseThumb({
       </div>
     );
   return (
-    <img src={exercise.media_url} alt="" loading="lazy" className={cn("object-cover", className)} />
+    <img
+      src={exercise.media_url}
+      alt=""
+      loading="lazy"
+      className={cn("bg-[#0c0c0e] object-contain", className)}
+    />
   );
 }
 

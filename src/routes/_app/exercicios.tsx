@@ -142,15 +142,14 @@ function ExercisesPage() {
               onClick={() => setEditing(ex)}
               className="group relative overflow-hidden rounded-[18px] border border-white/[0.08] bg-[#121215] text-left transition-transform active:scale-[0.985]"
             >
-              <div className="relative h-[116px] w-full overflow-hidden bg-[#18181b] lg:h-[140px]">
+              <div className="relative h-[116px] w-full overflow-hidden bg-[#0c0c0e] lg:h-[140px]">
                 <ExerciseMedia url={ex.media_url} type={ex.media_type} className="h-full w-full" />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/55" />
-                <span className="absolute left-2.5 top-2.5 z-10 rounded-[6px] bg-[#09090b]/75 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-zinc-300 backdrop-blur-md">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
               </div>
               <div className="min-h-[68px] py-3 pl-3 pr-8">
                 <p className="mb-1 text-[9px] font-bold uppercase tracking-[0.09em] text-emerald-400">
+                  <span className="tabular-nums text-zinc-600">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>{" "}
                   {ex.muscle_group}
                 </p>
                 <h3 className="line-clamp-2 text-[13px] font-bold leading-snug text-foreground">
@@ -348,12 +347,12 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
         <Label className="text-xs font-semibold text-zinc-400">
           Mídia (GIF ou imagem, até 10 MB)
         </Label>
+        {preview && (
+          <div className="flex items-center justify-center overflow-hidden rounded-[14px] bg-[#0c0c0e]">
+            <ExerciseMedia url={preview} type={previewType} natural className="max-h-[38svh]" />
+          </div>
+        )}
         <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-[14px] border border-dashed border-white/15 bg-[#18181b] p-3 transition-colors hover:border-emerald-500/40">
-          <ExerciseMedia
-            url={preview}
-            type={previewType}
-            className="h-16 w-16 shrink-0 rounded-[10px]"
-          />
           <span className="flex items-center gap-2 truncate text-xs font-medium text-zinc-400">
             <Upload className="h-4 w-4 shrink-0 text-emerald-400" />
             <span className="truncate">{file ? file.name : "Escolher arquivo"}</span>

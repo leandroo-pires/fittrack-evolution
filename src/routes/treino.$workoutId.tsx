@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { ExerciseMedia } from "@/components/app/media";
+import { ExerciseMedia, MediaViewer } from "@/components/app/media";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pageHead } from "@/lib/head";
@@ -636,16 +636,23 @@ function ActiveWorkout() {
 
         {/* Card Principal do Exercício */}
         <article className="overflow-hidden rounded-[22px] border border-white/[0.08] bg-[#121215]">
-          <div className="relative aspect-video w-full overflow-hidden bg-[#111]">
+          <div className="flex min-h-[170px] w-full items-center justify-center overflow-hidden bg-[#0c0c0e]">
             <ExerciseMedia
               url={ex?.media_url ?? null}
               type={ex?.media_type ?? null}
-              className="h-full w-full"
+              natural
+              className="max-h-[44svh]"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/65" />
-            <span className="absolute bottom-2.5 left-3.5 z-10 text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-200">
+          </div>
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] py-0.5 pl-4 pr-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-400">
               {isCardio ? "DEMONSTRAÇÃO · CARDIO" : `DEMONSTRAÇÃO · ${restSeconds}S DESCANSO`}
             </span>
+            <MediaViewer
+              url={ex?.media_url ?? null}
+              type={ex?.media_type ?? null}
+              name={ex?.name ?? "Exercício"}
+            />
           </div>
 
           <div className="p-4 pt-4">
