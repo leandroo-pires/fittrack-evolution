@@ -62,7 +62,7 @@ function ExercisesPage() {
   return (
     <div className="ft-screen">
       <PageHeader
-        eyebrow="BIBLIOTECA PESSOAL"
+        eyebrow="BIBLIOTECA DE EXERCÍCIOS"
         title="Exercícios"
         action={
           <button
@@ -176,19 +176,59 @@ function ExerciseDialog({
   value: Exercise | "new" | null;
   onClose: () => void;
 }) {
+  const { user } = useAuth();
   const open = value !== null;
   const current = value === "new" || value === null ? null : value;
+  const canEdit = !current || current.user_id === user?.id;
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold tracking-[-0.03em]">
-            {current ? "Editar exercício" : "Novo exercício"}
+            {!current ? "Novo exercício" : canEdit ? "Editar exercício" : current.name}
           </DialogTitle>
         </DialogHeader>
-        {open && <ExerciseForm key={current?.id ?? "new"} exercise={current} onDone={onClose} />}
+        {open &&
+          (canEdit ? (
+            <ExerciseForm key={current?.id ?? "new"} exercise={current} onDone={onClose} />
+          ) : (
+            <ExerciseReadOnly exercise={current} />
+          ))}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ExerciseReadOnly({ exercise }: { exercise: Exercise }) {
+  return (
+    <div className="space-y-4">
+      {exercise.media_url && (
+        <div className="flex items-center justify-center overflow-hidden rounded-[14px] bg-[#0c0c0e]">
+          <ExerciseMedia
+            url={exercise.media_url}
+            type={exercise.media_type}
+            natural
+            className="max-h-[38svh]"
+          />
+        </div>
+      )}
+      <div className="space-y-1">
+        <p className="text-[10px] font-bold uppercase tracking-[0.09em] text-emerald-400">
+          {exercise.muscle_group}
+        </p>
+        {exercise.notes ? (
+          <p className="whitespace-pre-line text-xs leading-relaxed text-zinc-300">
+            {exercise.notes}
+          </p>
+        ) : (
+          <p className="text-xs text-zinc-500">Sem observações técnicas cadastradas.</p>
+        )}
+      </div>
+      <p className="text-[11px] text-zinc-500">
+        Exercício da comunidade — disponível para adicionar nas suas fichas de treino.
+      </p>
+    </div>
   );
 }
 
