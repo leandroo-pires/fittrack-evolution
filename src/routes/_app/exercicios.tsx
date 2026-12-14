@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+﻿import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ChevronRight, Loader2, Plus, Search, Trash2, Upload } from "lucide-react";
@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { exercisesQuery, fileExt, uploadFile } from "@/lib/queries";
+import { exercisesQuery, fileExt, profileQuery, uploadFile } from "@/lib/queries";
 import { EXERCISE_BUCKET, supabase } from "@/lib/supabase";
 import {
   MAX_UPLOAD_BYTES,
@@ -43,7 +43,6 @@ function ExercisesPage() {
   const [group, setGroup] = useState<string | null>(null);
   const [editing, setEditing] = useState<Exercise | "new" | null>(null);
 
-  // Só mostra filtros de grupos que têm exercícios (a lista de grupos agora é grande).
   const groups = useMemo(() => {
     const used = new Set(data.map((e) => e.muscle_group));
     return muscleGroupOptions(used).filter((g) => used.has(g));
@@ -177,16 +176,29 @@ function ExerciseDialog({
   onClose: () => void;
 }) {
   const { user } = useAuth();
+  const { data: profile } = useQuery({
+    ...profileQuery(user?.id ?? ""),
+    enabled: !!user?.id,
+  });
   const open = value !== null;
   const current = value === "new" || value === null ? null : value;
-  const canEdit = !current || current.user_id === user?.id;
+  const isAdmin = profile?.role === "admin";
+  const isOwner = !!current && current.user_id === user?.id;
+  const canEdit = !current || isOwner || isAdmin;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-[410px] overflow-y-auto rounded-[22px] border-white/[0.08] bg-[#121215]">
         <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-[-0.03em]">
-            {!current ? "Novo exercício" : canEdit ? "Editar exercício" : current.name}
+          <DialogTitle className="flex items-center gap-2 text-lg font-bold tracking-[-0.03em]">
+            <span>
+              {!current ? "Novo exercício" : canEdit ? "Editar exercício" : current.name}
+            </span>
+            {current && !isOwner && isAdmin && (
+              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                Admin
+              </span>
+            )}
           </DialogTitle>
         </DialogHeader>
         {open &&
@@ -245,7 +257,6 @@ function ExerciseForm({ exercise, onDone }: { exercise: Exercise | null; onDone:
     exercise?.media_type === "video_url" ? (exercise.media_url ?? "") : "",
   );
 
-  // Pré-visualização do arquivo escolhido (liberada ao trocar/desmontar).
   const [filePreview, setFilePreview] = useState<string | null>(null);
   useEffect(() => {
     if (!file) {
